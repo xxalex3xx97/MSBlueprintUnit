@@ -139,6 +139,30 @@ function B.missing_after(doc, live, removes)
     return miss
 end
 
+-- plain-language detail under the stall message: which step, what was sent, what the game did not do, what to check
+function B.stall_detail(bi, bn, bt, list, read_ok)
+    local what = {}
+    if #bt.remove > 0 then what[#what + 1] = "remove " .. #bt.remove .. " block" .. (#bt.remove == 1 and "" or "s") end
+    if #bt.blocks > 0 then what[#what + 1] = "place " .. #bt.blocks .. " block" .. (#bt.blocks == 1 and "" or "s") end
+    local names = {}
+    for i = 1, math.min(4, #list) do
+        local b = list[i]
+        names[i] = (bt.remove[1] and #bt.blocks == 0 and "remove " or "") .. B.place_text(b)
+    end
+    local s = ("\nStep %d of %d: %s. The game accepted the command but changed nothing."):format(bi, bn, table.concat(what, " and "))
+    if #names > 0 then s = s .. "\nWaiting for: " .. B.listing(names, #list) .. "." end
+    local isrem, docks = {}, {}
+    for _, r in ipairs(bt.remove) do isrem[r] = true end
+    for _, b in ipairs(list) do
+        if isrem[b] and tostring(b.class):find("Dock", 1, true) then docks[#docks + 1] = B.place_text(b) end
+    end
+    if #docks > 0 then
+        s = s .. "\nNot removed: " .. B.listing(docks) .. ". These docks are replaced by the file: undock every ship docked there, then Build again."
+    end
+    if not read_ok then s = s .. "\nThe station could not be read back, so progress is unknown." end
+    return s .. "\nThe full list is in bpu_trace.log (lines 'still missing')."
+end
+
 -- rotate bounds by r (0..3), then move by block origin. z is not rotated.
 function B.box(info, b)
     local bd = info.bounds
@@ -272,6 +296,21 @@ function B.classify(missing, live, info_of, have, doc)
         end
         res.notes[#res.notes + 1] = ("Skipped %d %s locked by research: %s."):format(total, total == 1 and "block" or "blocks",
             B.listing(parts))
+    end
+    -- the file is the whole station: live blocks that are not in it go too (not the Blueprint Unit, not when the file has no blocks)
+    if doc and #doc > 0 then
+        local n = 0
+        for i, lb in ipairs(live or {}) do
+            if not gone[i] and not in_doc[B.key(lb)] and not tostring(lb.class):find("BlueprintUnit", 1, true) then
+                gone[i] = true
+                n = n + 1
+                res.remove[#res.remove + 1] = lb
+                local rinfo = info_of(lb.class, lb.path)
+                for item, c in pairs(rinfo and rinfo.cost or {}) do res.refund[item] = (res.refund[item] or 0) + c end
+                res.raw[#res.raw + 1] = "removing " .. at(lb) .. " (not in the file)"
+            end
+        end
+        if n > 0 then res.notes[#res.notes + 1] = ("Removed %d station block%s that are not in the file."):format(n, n == 1 and "" or "s") end
     end
     local items, seen = {}, {}
     for item in pairs(res.cost) do seen[item] = true end

@@ -65,12 +65,30 @@ end
 local function showText(name, s) txt(name, s); setVis(w(name), s ~= "") end
 
 -- Notes panel text from NOTE (empty parts skipped)
-local function renderNotes()
-  local parts = {}
-  for _, p in ipairs({ NOTE.status, NOTE.summary, NOTE.removes, NOTE.list }) do
-    if p ~= "" then parts[#parts + 1] = p end
+-- "a, b (c, d), e" -> "- a\n- b (c, d)\n- e" (commas inside brackets stay)
+local function bullets(s)
+  local out, depth, cur = {}, 0, {}
+  for ch in s:gmatch(".") do
+    if ch == "(" then depth = depth + 1 elseif ch == ")" then depth = depth - 1 end
+    if ch == "," and depth == 0 then out[#out + 1] = table.concat(cur); cur = {} else cur[#cur + 1] = ch end
   end
-  showText("Txt_Notes", table.concat(parts, "\n"))
+  out[#out + 1] = table.concat(cur)
+  for i, o in ipairs(out) do out[i] = "- " .. o:gsub("^%s+", "") end
+  return table.concat(out, "\n")
+end
+-- sections, each: TITLE line, then short lines. Empty sections skipped.
+local function renderNotes()
+  local sec = {}
+  local function add(title, body)
+    if body and body ~= "" then sec[#sec + 1] = "== " .. title .. " ==\n" .. body end
+  end
+  add("STATUS", NOTE.status)
+  add("PLAN", NOTE.summary ~= "" and bullets(NOTE.summary) or "")
+  add("REMOVED", NOTE.removes ~= "" and bullets((NOTE.removes:gsub("^removes:%s*", ""))) or "")
+  local lines = {}
+  for l in NOTE.list:gmatch("[^\n]+") do lines[#lines + 1] = "- " .. l end
+  add("NOTES", table.concat(lines, "\n"))
+  showText("Txt_Notes", table.concat(sec, "\n\n"))
 end
 -- the status line (import result, build progress, error): first line of the Notes panel
 local function setStatus(s)
@@ -144,6 +162,11 @@ local function readStationBuild()
   end
   local h = w("Txt_StationBuildHint")
   if ok(h) then txt("Txt_StationBuildHint", stationHint(S.stationBuild, (Live.station_build_capable()))) end
+end
+-- Station Build starts ticked on every open (the user can untick it for that session)
+local function tickStationBuild()
+  local c = w("Chk_StationBuild")
+  if ok(c) then try("tick Chk_StationBuild", function() c:SetIsChecked(true) end) end
 end
 -- true = blocked (status set): Station Build ticked and MSCore too old
 local function stationBlocked()
@@ -468,7 +491,7 @@ local function linkedActors(sid)
   end
   return hits
 end
-local function hideCrate(a, sid)
+local function hideCrate(a, sid, quiet)
   try("crate hide", function() a:SetActorHiddenInGame(true) end)
   try("crate no collision", function() a:SetActorEnableCollision(false) end)
   local comp = rd(a, "BPC_MachineInteraction")   -- the interaction component: 'Press F to Access Container' prompt
@@ -476,7 +499,7 @@ local function hideCrate(a, sid)
     try("crate interact off", function() comp:SetCollisionEnabled(0) end)   -- ECollisionEnabled::NoCollision
     try("crate interact hidden", function() comp:SetVisibility(false, true) end)
   end
-  L("crate hidden ID=" .. tostring(sid) .. " actor=" .. nm(a))
+  if not quiet then L("crate hidden ID=" .. tostring(sid) .. " actor=" .. nm(a)) end
 end
 -- block may be nil (world scan). Cheap when no crate sim exists.
 function M.hideCrates(block)
@@ -490,7 +513,9 @@ function M.hideCrates(block)
         local hits = linkedActors(sid)
         if #hits == 1 then
           local key = tostring(sid) .. "|" .. nm(hits[1])
-          if not crateDone[key] then crateDone[key] = true; hideCrate(hits[1], sid) end
+          -- applied on every pass (a build respawns or re-shows the crate and its ports); logged once per actor
+          hideCrate(hits[1], sid, crateDone[key])
+          crateDone[key] = true
         elseif not crateLogged[sid] then
           crateLogged[sid] = true
           L("crate link unknown ID=" .. tostring(sid) .. " parent=" .. tostring(pid) .. " actors=" .. #hits .. " (nothing hidden)")
@@ -596,6 +621,7 @@ local function openWindow(block, player, ctl)
   else
     resetResults()
   end
+  tickStationBuild()
   readStationBuild()
   setBuildBtns(true)
   txt("Txt_CostPin", KEPT.pinned and "Unpin" or "Pin")

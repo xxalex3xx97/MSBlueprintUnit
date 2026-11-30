@@ -399,9 +399,11 @@ local function static_info(path)
         if ok and type(info) == "table" and info.min and info.max then
             local cost = {}
             for _, c in ipairs(info.cost or {}) do cost[c.item] = c.amount end
-            -- BlockBounds raw/65536 is 4x the grid unit horizontally and 2x vertically (probe 2026-11-08: Station_01 spans 16 but its blocks sit 4 apart,
-            -- Station_02A spans 32 at 8 apart; heights span 4 per level of 2). The game keeps each box a hair under its size so inclusive compares do not touch.
-            local s, sxy, sz = 65536, 4, 2
+            -- BlockBounds raw/65536 is 4x the grid unit in all 3 axes (probe 2026-11-08: Station_01 spans 16 but its blocks sit 4 apart,
+            -- Station_02A spans 32 at 8 apart). Vertical was /2 until 2026-11-30: Main_Base (15).json showed 90 overlaps between its own
+            -- blocks (solar panel on a station, elevators 2 apart) and 9 wrong removals, and the game placed nothing; with /4 it has none.
+            -- The game keeps each box a hair under its size so inclusive compares do not touch.
+            local s, sxy, sz = 65536, 4, 4
             r = { station = info.station == true, cost = cost,
                   bounds = { x0 = info.min.x / s / sxy, x1 = info.max.x / s / sxy, y0 = info.min.y / s / sxy, y1 = info.max.y / s / sxy,
                              z0 = info.min.z / s / sz, z1 = info.max.z / s / sz } }

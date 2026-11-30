@@ -521,15 +521,15 @@ local trace_lines = {}
 local sp = sb_plan(sb_json(sb_block("BPO_Station_01", 2, 0, 0)), nil, function(t) trace_lines[#trace_lines + 1] = t end)
 check("sb: valid plan, one block accepted", sp and sp.valid and sp.block_count == 1 and sp.blocks[1].gx == 2)
 check("sb: block cost in need rows", sp and sp.block_need.ITEM_A == 2 and #P.cost_rows(sp) == 1 and P.cost_rows(sp)[1].need == 2)
-check("sb: summary adds blocks N", sp and P.summary(sp) == "place 0, keep 0, remove 0, recipe changes 0, blocks 1")
+check("sb: summary adds blocks N", sp and P.summary(sp):find("place 0, keep 0, remove 0, recipe changes 0, blocks 1", 1, true) == 1)
 check("sb: no skipped blocks when enough", sp and #sp.block_unplaced == 0)
 local self_line = false
 for _, t in ipairs(trace_lines) do if t == "station blocks self overlaps: 0" then self_line = true end end
 check("sb: trace self overlaps 0", self_line)
 
 -- shortfall: a note only, the build goes on (creative: no note)
-local sh = sb_plan(sb_json(sb_block("BPO_Station_01", 2, 0, 0)), { have = { ITEM_A = 1 } })
-check("sb: shortfall note, still builds", sh and sh.block_count == 1 and has_note(sh, "Not enough items for the station blocks: A x1; building anyway."))
+local sh = sb_plan(sb_json(sb_block("BPO_Station_02", 2, 0, 0)), { have = { ITEM_B = 0 } })
+check("sb: shortfall note, still builds", sh and sh.block_count == 1 and has_note(sh, "Not enough items for the station blocks: B x1; building anyway."))
 local cr = sb_plan(sb_json(sb_block("BPO_Station_01", 2, 0, 0)), { have = { ITEM_A = 1 }, creative = true })
 check("sb: creative: no shortfall note, block_count 1", cr and not has_note(cr, "building anyway") and cr.block_count == 1)
 

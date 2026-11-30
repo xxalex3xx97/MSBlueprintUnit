@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
+### Fixed
+- Station Build placed nothing on big station files: block heights were measured at half size, so stacked blocks (solar panels, elevators) looked like they overlapped, and the wrong blocks were queued for removal.
+- The unit crate and its ports could show again after a build: they are now hidden again on every pass, not once.
+
+### Changed
+- Station Build order is now: remove machines, remove station blocks, place station blocks, place machines. It waits (up to 2 minutes) for the removed machines to leave the station before touching the blocks.
+- Station blocks that are not in the file are removed (the Blueprint Unit block is never removed, and nothing is removed when the file has no blocks).
+- When a dock that the file replaces cannot be removed, the Notes say which one and ask you to undock the ships docked there.
+- The Notes panel is split into STATUS, PLAN, REMOVED and NOTES with one item per line; a stalled block step says what was sent and what it is waiting for.
+- The Station Build checkbox is ticked every time the window opens.
+
 ## [0.4.6] - 2026-11-20
 
 ### Fixed
