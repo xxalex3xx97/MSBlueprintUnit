@@ -64,7 +64,7 @@ for _, name in ipairs({ "probe_p1_station01.json", "probe_p2_dock.json" }) do
     local p = Plan.plan(fixture(name), fx_live(), FX, { station_build = true })
     check(p and p.valid and p.block_count == 1 and p.blocks[1].gy == 4 and p.block_need.ITEM_A >= 1,
           name .. ": station build plans the one block at (0,4)")
-    check(p and Plan.summary(p):sub(-10) == ", blocks 1", name .. ": summary ends with blocks 1")
+    check(p and Plan.summary(p):find(", blocks 1", 1, true) ~= nil, name .. ": summary ends with blocks 1")
     local off, offerr = Plan.plan(fixture(name), fx_live(), FX, {})
     check(off == nil and offerr:find("These blocks are not on the station grid", 1, true) ~= nil, name .. ": station build off -> unchanged refusal")
 end

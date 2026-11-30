@@ -297,6 +297,21 @@ function B.classify(missing, live, info_of, have, doc)
         res.notes[#res.notes + 1] = ("Skipped %d %s locked by research: %s."):format(total, total == 1 and "block" or "blocks",
             B.listing(parts))
     end
+    -- the file is the whole station: live blocks that are not in it go too (not the Blueprint Unit, not when the file has no blocks)
+    if doc and #doc > 0 then
+        local n = 0
+        for i, lb in ipairs(live or {}) do
+            if not gone[i] and not in_doc[B.key(lb)] and not tostring(lb.class):find("BlueprintUnit", 1, true) then
+                gone[i] = true
+                n = n + 1
+                res.remove[#res.remove + 1] = lb
+                local rinfo = info_of(lb.class, lb.path)
+                for item, c in pairs(rinfo and rinfo.cost or {}) do res.refund[item] = (res.refund[item] or 0) + c end
+                res.raw[#res.raw + 1] = "removing " .. at(lb) .. " (not in the file)"
+            end
+        end
+        if n > 0 then res.notes[#res.notes + 1] = ("Removed %d station block%s that are not in the file."):format(n, n == 1 and "" or "s") end
+    end
     local items, seen = {}, {}
     for item in pairs(res.cost) do seen[item] = true end
     for item in pairs(res.refund) do seen[item] = true end

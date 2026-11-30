@@ -491,7 +491,7 @@ local function linkedActors(sid)
   end
   return hits
 end
-local function hideCrate(a, sid)
+local function hideCrate(a, sid, quiet)
   try("crate hide", function() a:SetActorHiddenInGame(true) end)
   try("crate no collision", function() a:SetActorEnableCollision(false) end)
   local comp = rd(a, "BPC_MachineInteraction")   -- the interaction component: 'Press F to Access Container' prompt
@@ -499,7 +499,7 @@ local function hideCrate(a, sid)
     try("crate interact off", function() comp:SetCollisionEnabled(0) end)   -- ECollisionEnabled::NoCollision
     try("crate interact hidden", function() comp:SetVisibility(false, true) end)
   end
-  L("crate hidden ID=" .. tostring(sid) .. " actor=" .. nm(a))
+  if not quiet then L("crate hidden ID=" .. tostring(sid) .. " actor=" .. nm(a)) end
 end
 -- block may be nil (world scan). Cheap when no crate sim exists.
 function M.hideCrates(block)
@@ -513,7 +513,9 @@ function M.hideCrates(block)
         local hits = linkedActors(sid)
         if #hits == 1 then
           local key = tostring(sid) .. "|" .. nm(hits[1])
-          if not crateDone[key] then crateDone[key] = true; hideCrate(hits[1], sid) end
+          -- applied on every pass (a build respawns or re-shows the crate and its ports); logged once per actor
+          hideCrate(hits[1], sid, crateDone[key])
+          crateDone[key] = true
         elseif not crateLogged[sid] then
           crateLogged[sid] = true
           L("crate link unknown ID=" .. tostring(sid) .. " parent=" .. tostring(pid) .. " actors=" .. #hits .. " (nothing hidden)")

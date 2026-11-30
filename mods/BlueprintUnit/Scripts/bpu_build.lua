@@ -1899,7 +1899,7 @@ function B.new(io)
         end
         local has_topup = false
         for _, m in ipairs(P.kept or {}) do if kept_has_restore(m) then has_topup = true end end
-        if #P.place == 0 and #P.removed == 0 and #P.chg == 0 and #P.blocks == 0 and not has_topup then
+        if #P.place == 0 and #P.removed == 0 and #P.chg == 0 and #P.blocks == 0 and #P.remove == 0 and not has_topup then
             -- dock names only (live named docks, nothing else to change): sent here, the normal path sends them in send_changes_once
             if #(P.renames or {}) > 0 and io.send_renames then
                 local okr, nok, nf, why = pcall(io.send_renames, P.renames)
