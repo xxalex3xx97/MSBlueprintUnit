@@ -151,6 +151,14 @@ function B.stall_detail(bi, bn, bt, list, read_ok)
     end
     local s = ("\nStep %d of %d: %s. The game accepted the command but changed nothing."):format(bi, bn, table.concat(what, " and "))
     if #names > 0 then s = s .. "\nWaiting for: " .. B.listing(names, #list) .. "." end
+    local isrem, docks = {}, {}
+    for _, r in ipairs(bt.remove) do isrem[r] = true end
+    for _, b in ipairs(list) do
+        if isrem[b] and tostring(b.class):find("Dock", 1, true) then docks[#docks + 1] = B.place_text(b) end
+    end
+    if #docks > 0 then
+        s = s .. "\nNot removed: " .. B.listing(docks) .. ". These docks are replaced by the file: undock every ship docked there, then Build again."
+    end
     if not read_ok then s = s .. "\nThe station could not be read back, so progress is unknown." end
     return s .. "\nThe full list is in bpu_trace.log (lines 'still missing')."
 end

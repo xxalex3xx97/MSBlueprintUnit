@@ -34,7 +34,8 @@ local STAGE_MS = 30000    -- staging round stalls after this (no progress)
 local CHARGE_MS = 30000   -- chunk charge (needed before the next chunk only) must show within this
 local REFUND_MAX_MS = 2000   -- removal batch: its refund must show in the player inventory within this, else STALL
 local DRAIN_MS = 2000        -- refund moved to the unit must leave the player within this (not after the last batch), else STALL
-local SETTLE_MS = 500        -- last removal before a placement on its cell, not confirmed by a refund: settle from the send
+local MACH_GONE_MS = 120000 -- Station Build: wait this long (from the last removal) for the removed machines to leave the station
+local SETTLE_MS = 500       -- last removal before a placement on its cell, not confirmed by a refund: settle from the send
 local POLL_MS = 250
 local DOCK_POLL_MS = 500     -- Station Build named docks: dock child polled this often (it shows a few ticks after the block)
 local DOCK_WAIT_MS = 10000   -- ... and given up after this per dock: reported as 'dock not found', never guessed
@@ -402,6 +403,7 @@ function B.new(io)
         local okr, st = pcall(function() return io.redirect_enable and io.redirect_enable(false) end)
         pcall(trace, ("redirect released: %s"):format(okr and tostring(st) or "error " .. tostring(st)))
     end
+    local blocks_gate   -- forward: Station Build phase between the machine removals and the machine placements (set with blocks_send)
     local nil_traced = false
     nil_hook = function(i, item)   -- totals() saw a nil amount: once per run, with the caller (level 3 = caller of totals)
         if nil_traced then return end
@@ -657,6 +659,7 @@ function B.new(io)
 
     -- stage 4: size the chunk by free player space, stage what the player lacks from the unit (or place at once).
     local function chunk_start(now)
+        if blocks_gate(now) then return end   -- machines are removed: station blocks next, placements after them
         local P = R.plan
         local n_place = #P.place
         if R.chunk_from > n_place then return after_place(now, legacy_text()) end
@@ -964,6 +967,7 @@ function B.new(io)
                 R.removed_list[#R.removed_list + 1] = c.rm
                 R.t_removed = now
             else
+                if blocks_gate(now) then return end   -- all removals are sent: station blocks before the first placement
                 -- a placement on a removed cell waits once for the removals (SETTLE_MS from the last one)
                 if R.overlap and R.removed > 0 and now < R.t_removed + SETTLE_MS then
                     R.t_next = R.t_removed + SETTLE_MS
@@ -978,6 +982,7 @@ function B.new(io)
             sent = sent + 1
         end
         if R.qpos > #q then
+            if blocks_gate(now) then return end   -- nothing to place: the blocks still go in
             R.chunks, R.chunks_done = 1, 1
             return after_place(now, ("sent: placed %d, removed %d (refund goes into the unit; the game updates its blueprint view in about 30 s)"):format(R.placed, R.removed))
         end
@@ -1653,9 +1658,8 @@ function B.new(io)
 
     -- Station Build: batches of BLOCK_BATCH blocks, one send each (pending reset, add_block each, pending apply; bpu_blocks).
     -- The removals go with the first batch. A failed send is not retried. Next batch only after the current one is all in place.
-    local function blocks_send(now, ids)
+    local function blocks_send(now)
         local P = R.plan
-        if ids then R.bids = { primary = ids.unit_id, player = ids.player_id, editing = 0 } end
         if not R.bq then
             R.bq, R.bi, R.t_blocks0 = {}, 0, now
             -- removals alone first: an add over a block that is still there is not a valid placement for the game (the whole apply
@@ -1675,6 +1679,39 @@ function B.new(io)
         R.stage, R.t_blocks, R.t_next = 18, now, now + POLL_MS
         R.blk_best, R.blk_n, R.t_prog = nil, nil, now
         set_status("working", ("placing station blocks, batch %d of %d (%d blocks, %d removed)"):format(R.bi, #R.bq, #bt.blocks, #bt.remove))
+    end
+
+    -- Order of a run: 1 remove machines, 2 remove station blocks, 3 place station blocks, 4 place machines.
+    -- blocks_gate runs where the placements would start; true = the block phase took over (stage 18), the caller returns.
+    blocks_gate = function(now)
+        if not R.blocks_pending then return false end
+        -- the removed machines must be gone from the station first (they stand on the blocks); gives up waiting after MACH_GONE_MS
+        if #R.removed_list > 0 and now - R.t_removed < MACH_GONE_MS then
+            local oks, ex = pcall(io.scan, R.plan.station)
+            if oks and type(ex) == "table" then
+                local live = {}
+                for _, m in ipairs(ex) do live[m.id] = true end
+                local left = 0
+                for _, id in ipairs(R.removed_list) do if live[id] then left = left + 1 end end
+                if left > 0 then
+                    set_status("working", ("waiting for the game to remove %d machines before the station blocks"):format(left))
+                    R.t_next = now + POLL_MS
+                    return true
+                end
+            end
+        end
+        R.blocks_pending = false
+        set_status("working", "machines removed, now the station blocks")
+        blocks_send(now)
+        return true
+    end
+    -- the block phase is over: the machine placements start
+    local function after_blocks(now)
+        if R.flow == "redirect" then
+            R.stage = 11
+            return send_queue(now)
+        end
+        return chunk_start(now)
     end
 
     -- stage 19: rename each pending Station Build dock once its dock child shows (io.dock_found), give up after DOCK_WAIT_MS.
@@ -1714,7 +1751,7 @@ function B.new(io)
             R.stage, R.t_next = 19, now + DOCK_POLL_MS
             return
         end
-        first_step(now)
+        after_blocks(now)
     end
 
     -- stage 18: poll the live station until the current batch shows (POLL_MS). Progress = fewer missing or more blocks in the
@@ -1739,7 +1776,7 @@ function B.new(io)
                 R.stage = 19
                 dock_wait(now)
             else
-                first_step(now)
+                after_blocks(now)
             end
             return
         end
@@ -1920,11 +1957,10 @@ function B.new(io)
 
         R.active = true
         R.overlap = overlaps(P.removed, P.place)
-        if #P.blocks > 0 then
-            blocks_send(now, ids)   -- stage 18: the blocks go in first, first_step runs once they show
-        else
-            first_step(now)
-        end
+        -- order: machines removed, station blocks removed + placed (blocks_gate), machines placed
+        R.bids = { primary = ids.unit_id, player = ids.player_id, editing = 0 }
+        R.blocks_pending = #P.blocks > 0 or #P.remove > 0
+        first_step(now)
         if R.state == "error" then return false, "error: " .. R.text end
         return true, "ok build started"
     end
