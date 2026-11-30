@@ -1688,16 +1688,18 @@ function B.new(io)
         -- the removed machines must be gone from the station first (they stand on the blocks); gives up waiting after MACH_GONE_MS
         if #R.removed_list > 0 and now - R.t_removed < MACH_GONE_MS then
             local oks, ex = pcall(io.scan, R.plan.station)
+            local left = 1   -- a failed scan counts as "not gone yet": poll again until MACH_GONE_MS
             if oks and type(ex) == "table" then
                 local live = {}
-                for _, m in ipairs(ex) do live[m.id] = true end
-                local left = 0
+                for _, m in ipairs(ex) do if m.id ~= nil then live[m.id] = true end end
+                left = 0
                 for _, id in ipairs(R.removed_list) do if live[id] then left = left + 1 end end
-                if left > 0 then
-                    set_status("working", ("waiting for the game to remove %d machines before the station blocks"):format(left))
-                    R.t_next = now + POLL_MS
-                    return true
-                end
+            end
+            if left > 0 then
+                set_status("working", "waiting for the game to remove the machines before the station blocks")
+                R.stage = (R.flow == "redirect") and 11 or 4   -- the tick comes back here (send_queue / chunk_start call this gate first)
+                R.t_next = now + POLL_MS
+                return true
             end
         end
         R.blocks_pending = false
