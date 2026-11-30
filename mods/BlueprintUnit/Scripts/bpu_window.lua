@@ -65,12 +65,30 @@ end
 local function showText(name, s) txt(name, s); setVis(w(name), s ~= "") end
 
 -- Notes panel text from NOTE (empty parts skipped)
-local function renderNotes()
-  local parts = {}
-  for _, p in ipairs({ NOTE.status, NOTE.summary, NOTE.removes, NOTE.list }) do
-    if p ~= "" then parts[#parts + 1] = p end
+-- "a, b (c, d), e" -> "- a\n- b (c, d)\n- e" (commas inside brackets stay)
+local function bullets(s)
+  local out, depth, cur = {}, 0, {}
+  for ch in s:gmatch(".") do
+    if ch == "(" then depth = depth + 1 elseif ch == ")" then depth = depth - 1 end
+    if ch == "," and depth == 0 then out[#out + 1] = table.concat(cur); cur = {} else cur[#cur + 1] = ch end
   end
-  showText("Txt_Notes", table.concat(parts, "\n"))
+  out[#out + 1] = table.concat(cur)
+  for i, o in ipairs(out) do out[i] = "- " .. o:gsub("^%s+", "") end
+  return table.concat(out, "\n")
+end
+-- sections, each: TITLE line, then short lines. Empty sections skipped.
+local function renderNotes()
+  local sec = {}
+  local function add(title, body)
+    if body and body ~= "" then sec[#sec + 1] = "== " .. title .. " ==\n" .. body end
+  end
+  add("STATUS", NOTE.status)
+  add("PLAN", NOTE.summary ~= "" and bullets(NOTE.summary) or "")
+  add("REMOVED", NOTE.removes ~= "" and bullets((NOTE.removes:gsub("^removes:%s*", ""))) or "")
+  local lines = {}
+  for l in NOTE.list:gmatch("[^\n]+") do lines[#lines + 1] = "- " .. l end
+  add("NOTES", table.concat(lines, "\n"))
+  showText("Txt_Notes", table.concat(sec, "\n\n"))
 end
 -- the status line (import result, build progress, error): first line of the Notes panel
 local function setStatus(s)
@@ -144,6 +162,11 @@ local function readStationBuild()
   end
   local h = w("Txt_StationBuildHint")
   if ok(h) then txt("Txt_StationBuildHint", stationHint(S.stationBuild, (Live.station_build_capable()))) end
+end
+-- Station Build starts ticked on every open (the user can untick it for that session)
+local function tickStationBuild()
+  local c = w("Chk_StationBuild")
+  if ok(c) then try("tick Chk_StationBuild", function() c:SetIsChecked(true) end) end
 end
 -- true = blocked (status set): Station Build ticked and MSCore too old
 local function stationBlocked()
@@ -596,6 +619,7 @@ local function openWindow(block, player, ctl)
   else
     resetResults()
   end
+  tickStationBuild()
   readStationBuild()
   setBuildBtns(true)
   txt("Txt_CostPin", KEPT.pinned and "Unpin" or "Pin")

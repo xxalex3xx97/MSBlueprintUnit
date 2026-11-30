@@ -1658,9 +1658,11 @@ function B.new(io)
         if ids then R.bids = { primary = ids.unit_id, player = ids.player_id, editing = 0 } end
         if not R.bq then
             R.bq, R.bi, R.t_blocks0 = {}, 0, now
+            -- removals alone first: an add over a block that is still there is not a valid placement for the game (the whole apply
+            -- was ignored on 2026-11-30 when removes and adds shared one apply)
+            if #P.remove > 0 then R.bq[1] = { blocks = {}, remove = P.remove } end
             for i = 1, #P.blocks, BLOCK_BATCH do
-                R.bq[#R.bq + 1] = { blocks = table.move(P.blocks, i, math.min(i + BLOCK_BATCH - 1, #P.blocks), 1, {}),
-                                    remove = (#R.bq == 0) and P.remove or {} }
+                R.bq[#R.bq + 1] = { blocks = table.move(P.blocks, i, math.min(i + BLOCK_BATCH - 1, #P.blocks), 1, {}), remove = {} }
             end
         end
         R.bi = R.bi + 1
@@ -1750,7 +1752,9 @@ function B.new(io)
         end
         if now - R.t_prog >= BLOCKS_STALL_MS then
             trace(("station blocks: no progress for %d ms, %d missing"):format(whole(now - R.t_prog), miss))
-            return fail(Blk.TEXT.stalled:format(BLOCKS_STALL_MS // 1000, miss))
+            local list = ex and Blk.missing_after(bt.blocks, ex, bt.remove) or {}
+            for _, b in ipairs(list) do trace("station blocks: still missing " .. Blk.place_text(b)) end
+            return fail(Blk.TEXT.stalled:format(BLOCKS_STALL_MS // 1000, miss) .. Blk.stall_detail(R.bi, #R.bq, bt, list, ex ~= nil))
         end
         R.t_next = now + POLL_MS
     end

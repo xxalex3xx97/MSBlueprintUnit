@@ -2318,7 +2318,7 @@ do
           and f.sent_blocks == 2 and f.calls.pl == 0, "station blocks: progress never stalls, 10 min cap stops the block phase (" .. st.text .. ")")
 end
 
--- batches: 250 blocks -> 13 sends (12 x 20, then 10); removals only with the first send
+-- batches: removals alone first, then 250 blocks -> 13 sends (12 x 20, then 10)
 do
     local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2) })
     local removes = {}
@@ -2337,8 +2337,8 @@ do
     p.block_remove = { { class = "BPO_Old", gx = 9, gy = 0, h = 0, rot = 0 } }
     local ok = b:start(p, {})
     local st = run(b, f, 2000)
-    check(ok and st.state == "done" and f.sent_blocks == 13 and removes[1] == 1 and removes[2] == 0 and removes[13] == 0 and f.calls.pl == 1,
-          "station blocks: 250 blocks in 13 batches, removes with the first only (" .. st.text .. ")")
+    check(ok and st.state == "done" and f.sent_blocks == 14 and removes[1] == 1 and removes[2] == 0 and removes[14] == 0 and f.calls.pl == 1,
+          "station blocks: 250 blocks in 13 batches, removes alone in a send before them (" .. st.text .. ")")
 end
 
 -- forced shortage: block cost not in the total check, unit holds none, blocks still sent, factory placed
@@ -2374,7 +2374,7 @@ do
     local live_old = { class = "BPO_Old", gx = 9, gy = 0, h = 0, rot = 0 }
     f.io.send_blocks = function(_, blocks, ids, removes)
         f.sent_blocks = f.sent_blocks + 1
-        f.sent_removes = removes
+        f.sent_removes = f.sent_removes or removes
         f.blocks_out, f.shown_at = blocks, f.clock + 1000
         return true
     end
@@ -2389,8 +2389,8 @@ do
     p.block_remove = { live_old }
     local ok = b:start(p, {})
     local st = run(b, f)
-    check(ok and f.sent_removes and #f.sent_removes == 1 and f.sent_removes[1] == live_old, "station removes: passed to the one send")
-    check(st.state == "done" and f.sent_blocks == 1 and f.calls.pl == 1 and f.clock >= removed_gone_at,
+    check(ok and f.sent_removes and #f.sent_removes == 1 and f.sent_removes[1] == live_old, "station removes: passed to the first send")
+    check(st.state == "done" and f.sent_blocks == 2 and f.calls.pl == 1 and f.clock >= removed_gone_at,
           "station removes: waits until the removed block is gone, then factory (" .. st.text .. ")")
 end
 

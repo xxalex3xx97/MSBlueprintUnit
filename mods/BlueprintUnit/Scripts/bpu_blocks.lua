@@ -139,6 +139,22 @@ function B.missing_after(doc, live, removes)
     return miss
 end
 
+-- plain-language detail under the stall message: which step, what was sent, what the game did not do, what to check
+function B.stall_detail(bi, bn, bt, list, read_ok)
+    local what = {}
+    if #bt.remove > 0 then what[#what + 1] = "remove " .. #bt.remove .. " block" .. (#bt.remove == 1 and "" or "s") end
+    if #bt.blocks > 0 then what[#what + 1] = "place " .. #bt.blocks .. " block" .. (#bt.blocks == 1 and "" or "s") end
+    local names = {}
+    for i = 1, math.min(4, #list) do
+        local b = list[i]
+        names[i] = (bt.remove[1] and #bt.blocks == 0 and "remove " or "") .. B.place_text(b)
+    end
+    local s = ("\nStep %d of %d: %s. The game accepted the command but changed nothing."):format(bi, bn, table.concat(what, " and "))
+    if #names > 0 then s = s .. "\nWaiting for: " .. B.listing(names, #list) .. "." end
+    if not read_ok then s = s .. "\nThe station could not be read back, so progress is unknown." end
+    return s .. "\nThe full list is in bpu_trace.log (lines 'still missing')."
+end
+
 -- rotate bounds by r (0..3), then move by block origin. z is not rotated.
 function B.box(info, b)
     local bd = info.bounds
