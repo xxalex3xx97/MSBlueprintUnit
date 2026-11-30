@@ -686,6 +686,41 @@ local function build(text, live, F, opts)
                 local f = xaxis and m.x or m.y
                 return rot >= 2 and -f or f
             end
+            local function do_pair(ia, ib, len)
+                local a, b = machines[ia], machines[ib]
+                if len > t.max then
+                    bail("underground too long: (" .. a.x .. "," .. a.y .. ") to (" .. b.x .. "," .. b.y .. ") Length " .. len .. " > " .. t.max .. " (" .. t.dat .. ")")
+                end
+                a.cfg = F.encode_ug(len)
+                if a.hasHex or b.hasHex then notes[#notes + 1] = "ConfigHex ignored for paired underground " .. a.cls .. " at (" .. a.x .. "," .. a.y .. ")" end
+                cells[#cells + 1] = b
+                cell_of[b] = a
+                drop[ib] = true
+            end
+            -- explicit pairs first: an entrance whose ConfigHex is 01 00 + Length (2..max) pairs with the machine exactly Length-1 cells ahead
+            -- on its line, so nested / crossing pairs survive; order pairing below only handles the rest
+            local function hexlen(m)
+                local b = m.hexcfg
+                if m.hasHex and b and #b == 6 and b:byte(1) == 1 and b:byte(2) == 0 then return cfg_len(b) end
+                return -1
+            end
+            local at, taken = {}, {}
+            for _, i in ipairs(v) do at[layer(machines[i].h) .. "|" .. line(i) .. "|" .. flow(i)] = i end
+            for _, i in ipairs(v) do
+                local hl = hexlen(machines[i])
+                if hl >= 2 and not taken[i] then
+                    local j = at[layer(machines[i].h) .. "|" .. line(i) .. "|" .. (flow(i) + 2 * (hl - 1))]
+                    if j and not taken[j] and hexlen(machines[j]) < 2 then
+                        do_pair(i, j, hl)
+                        taken[i], taken[j] = true, true
+                    end
+                end
+            end
+            if next(taken) then
+                local rest = {}
+                for _, i in ipairs(v) do if not taken[i] then rest[#rest + 1] = i end end
+                v = rest
+            end
             table.sort(v, function(a, b)   -- stable: index breaks ties
                 if layer(machines[a].h) ~= layer(machines[b].h) then return layer(machines[a].h) < layer(machines[b].h) end   -- floors never pair across
                 if line(a) ~= line(b) then return line(a) < line(b) end
@@ -701,16 +736,7 @@ local function build(text, live, F, opts)
                             local d = flow(v[q]) - flow(v[k])
                             if d < 2 or d % 2 ~= 0 then break end   -- off-grid or same cell: no pair
                             local len = d // 2 + 1
-                            local a, b = machines[v[k]], machines[v[q]]
-                            local pos_a = "(" .. a.x .. "," .. a.y .. ")"
-                            if len > t.max then
-                                bail("underground too long: " .. pos_a .. " to (" .. b.x .. "," .. b.y .. ") Length " .. len .. " > " .. t.max .. " (" .. t.dat .. ")")
-                            end
-                            a.cfg = F.encode_ug(len)
-                            if a.hasHex or b.hasHex then notes[#notes + 1] = "ConfigHex ignored for paired underground " .. a.cls .. " at " .. pos_a end
-                            cells[#cells + 1] = b
-                            cell_of[b] = a
-                            drop[v[q]] = true
+                            do_pair(v[k], v[q], len)
                             used[k], used[q] = true, true
                             break
                         end
