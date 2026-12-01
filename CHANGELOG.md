@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
+### Fixed
+- Undergrounds follow the file's Length: nested and crossing pairs keep their exits. An entrance with no exit at its expected cell gets a note; an exit already used by another machine is named in the note.
+- Station Build no longer waits up to 120 s for removed machines: the wait reads the live station, so it ends as soon as they are gone.
+
 ## [0.5.0] - 2026-11-30
 
 ### Fixed
