@@ -99,6 +99,48 @@ check("ug: entrance at -7, exit at -3", p and p.place[1].x == -7 and p.cells[1].
 check("ug: cfg 01 00 Length 3", p and p.place[1].cfg == "\1\0\3\0\0\0")
 check("ug: cost of one machine", p and p.need.ITEM_A == 4)
 
+-- crossing (A-B-A-B) and nested (A-B-B-A) pairs: the entrance ConfigHex Length decides, not the order along the line
+do
+    local function ug(x, y, hex)
+        return '{"Class":"BP_UndergroundBeltObject_2","DefaultName":"DAT_UndergroundBelt_2","Transform":{"GridLocation":{"X":' .. x .. ',"Y":' .. y ..
+            '},"Height":0,"GridRotation":0}' .. (hex and (',"ConfigHex":"' .. hex .. '"') or "") .. '}'
+    end
+    local L4, L5, L3 = "010004000000", "010005000000", "010003000000"
+    local doc = '{"Version":2,"Blocks":[],"DefaultMachines":[' ..
+        -- crossing on y=1: A -7..-1 (Length 4), B -5..1 (Length 4)
+        ug(-7, 1, L4) .. "," .. ug(-5, 1, L4) .. "," .. ug(-1, 1) .. "," .. ug(1, 1) .. "," ..
+        -- nested on y=3: A -7..1 (Length 5), B -5..-1 (Length 3)
+        ug(-7, 3, L5) .. "," .. ug(-5, 3, L3) .. "," .. ug(-1, 3) .. "," .. ug(1, 3) .. ']}'
+    local pc, ec = P.plan(doc, live(), F)
+    check("ug explicit: plan ok", pc ~= nil and ec == nil)
+    check("ug explicit: 4 entrances, 4 exit cells", pc and pc.counts.place == 4 and #pc.cells == 4)
+    local function ent(x, y) for _, m in ipairs(pc and pc.place or {}) do if m.x == x and m.y == y then return m end end end
+    local function cell(x, y) for _, m in ipairs(pc and pc.cells or {}) do if m.x == x and m.y == y then return m end end end
+    check("ug crossing: entrances keep Length 4", ent(-7, 1) and ent(-7, 1).cfg == "\1\0\4\0\0\0" and ent(-5, 1) and ent(-5, 1).cfg == "\1\0\4\0\0\0")
+    check("ug crossing: exits at -1 and 1", cell(-1, 1) ~= nil and cell(1, 1) ~= nil)
+    check("ug nested: A Length 5, B Length 3", ent(-7, 3) and ent(-7, 3).cfg == "\1\0\5\0\0\0" and ent(-5, 3) and ent(-5, 3).cfg == "\1\0\3\0\0\0")
+    check("ug nested: exits at -1 and 1", cell(-1, 3) ~= nil and cell(1, 3) ~= nil)
+end
+
+-- Length decides over distance: entrance r1 Length 8 pairs the exit at +14, not the nearer UG; no exit = note, no re-pair
+do
+    local function ug(y, hex)
+        return '{"Class":"BP_UndergroundBeltObject_2","DefaultName":"DAT_UndergroundBelt_2","Transform":{"GridLocation":{"X":1,"Y":' .. y ..
+            '},"Height":0,"GridRotation":1}' .. (hex and (',"ConfigHex":"' .. hex .. '"') or "") .. '}'
+    end
+    local L8 = "010008000000"
+    local function run(doc) return P.plan('{"Version":2,"Blocks":[],"DefaultMachines":[' .. doc .. ']}', live(), F) end
+    local function note(pl, text)
+        for _, n in ipairs(pl and pl.notes or {}) do if n == text then return true end end
+        return false
+    end
+    local pl = run(ug(1, L8) .. "," .. ug(9) .. "," .. ug(15))
+    check("ug length wins: entrance Length 8, exit at +14", pl and pl.place[1] and pl.place[1].cfg == "\1\0\8\0\0\0" and pl.cells[1] and pl.cells[1].y == 15)
+    local pn = run(ug(1, L8) .. "," .. ug(9))
+    check("ug no exit: entrance stays Length 8 alone, no exit cell", pn and pn.place[1] and pn.place[1].y == 1 and pn.place[1].cfg == "\1\0\8\0\0\0" and #pn.cells == 0)
+    check("ug no exit: note names expected cell", note(pn, "underground at (1,1): no exit at expected cell (1,15) for Length 8"))
+end
+
 -- stacked floors: same x,y at h0 and h8, different Length per floor. Each entrance pairs with the exit on its own floor.
 do
     local stacked = '{"Version":2,"Blocks":[],"DefaultMachines":[' ..
