@@ -2,7 +2,7 @@
 
 Blueprint Unit for Main Sequence Demo. A station block that builds a factory from a blueprint JSON.
 
-Unofficial fan mod. Game assets belong to the game's developer and publisher. The code is MIT, see `LICENSE`.
+Unofficial fan mod. Game assets belong to the game's developer and publisher. The code is PolyForm Noncommercial 1.0.0 (no commercial use), see `LICENSE`.
 
 ## What it is
 
