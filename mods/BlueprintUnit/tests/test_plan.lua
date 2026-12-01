@@ -139,6 +139,10 @@ do
     local pn = run(ug(1, L8) .. "," .. ug(9))
     check("ug no exit: entrance stays Length 8 alone, no exit cell", pn and pn.place[1] and pn.place[1].y == 1 and pn.place[1].cfg == "\1\0\8\0\0\0" and #pn.cells == 0)
     check("ug no exit: note names expected cell", note(pn, "underground at (1,1): no exit at expected cell (1,15) for Length 8"))
+    -- the expected cell holds another entrance (Length 2): exit is used, not missing
+    local pu = run(ug(1, L8) .. "," .. ug(15, "010002000000"))
+    check("ug used exit: note says exit already used", note(pu, "underground at (1,1): exit at (1,15) already used for Length 8"))
+    check("ug used exit: entrance stays Length 8 alone", pu and pu.place[1] and pu.place[1].cfg == "\1\0\8\0\0\0" and #pu.cells == 0)
 end
 
 -- stacked floors: same x,y at h0 and h8, different Length per floor. Each entrance pairs with the exit on its own floor.

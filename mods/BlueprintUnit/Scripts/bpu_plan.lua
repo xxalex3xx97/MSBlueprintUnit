@@ -713,11 +713,15 @@ local function build(text, live, F, opts)
                     if j and not taken[j] and hexlen(machines[j]) < 2 then
                         do_pair(i, j, hl)
                         taken[i], taken[j] = true, true
-                    elseif hl <= t.max then   -- no exit at the expected cell: stand-alone tunnel, never re-paired to another UG
+                    elseif hl <= t.max then   -- no free exit at the expected cell: stand-alone tunnel, never re-paired to another UG
                         local m = machines[i]
                         local d = 2 * (hl - 1) * (rot >= 2 and -1 or 1)
-                        notes[#notes + 1] = "underground at (" .. m.x .. "," .. m.y .. "): no exit at expected cell (" ..
-                            (xaxis and m.x + d or m.x) .. "," .. (xaxis and m.y or m.y + d) .. ") for Length " .. hl
+                        local ex = "(" .. (xaxis and m.x + d or m.x) .. "," .. (xaxis and m.y or m.y + d) .. ")"
+                        if j then   -- a machine stands on the expected cell but it is already paired or is an entrance
+                            notes[#notes + 1] = "underground at (" .. m.x .. "," .. m.y .. "): exit at " .. ex .. " already used for Length " .. hl
+                        else
+                            notes[#notes + 1] = "underground at (" .. m.x .. "," .. m.y .. "): no exit at expected cell " .. ex .. " for Length " .. hl
+                        end
                         m.cfg = m.hexcfg
                         taken[i] = true
                     end
