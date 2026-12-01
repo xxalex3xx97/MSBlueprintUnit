@@ -2409,6 +2409,19 @@ do
           and f.sent_blocks == 1 and f.calls.pl == 0, "station removes: removed block never gone -> stall, no resend (" .. st.text .. ")")
 end
 
+-- removed machines: the gate reads the fresh raw view (io.scan keeps a stale per-station cache), so it does not wait MACH_GONE_MS
+do
+    local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2), station = { { id = 7, bcls = "BP_OLD", x = 0, y = 0 } } })
+    local stale = { { id = 7, bcls = "BP_OLD", x = 0, y = 0 } }
+    local p = with_blocks(f, { BLK }, { ITEM_Plate = 2 })
+    p.removed = { { id = 7, bcls = "BP_OLD", x = 0, y = 0, refund = {} } }
+    local b = B.new(f.io)
+    local ok = b:start(p, {})
+    f.io.scan = function() return stale end   -- stale list: the removed id never leaves
+    local st = run(b, f)
+    check(ok and st.state == "done" and f.sent_blocks == 1 and f.clock < 60000, "station removes: gate uses the fresh raw view, no 120 s wait (" .. st.text .. " at " .. f.clock .. ")")
+end
+
 -- MSCore without the 0.8.0 natives: refused before any send
 do
     local f = blocks_fake({ capable = false, player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2) })
