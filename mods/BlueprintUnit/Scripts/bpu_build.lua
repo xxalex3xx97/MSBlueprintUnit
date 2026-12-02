@@ -30,6 +30,8 @@ local function whole(x) return math.floor((tonumber(x) or 0) + 0.5) end
 local BLOCKS_STALL_MS = 30000  -- Station Build: no new block shown for this long -> STALL (never resent)
 local BLOCKS_CAP_MS = 600000   -- Station Build: whole block phase cap
 local REMOVE_STALL_MS = 3000 -- Station Build: a removal still there after this (its own apply) = REFUSED by the game, the run goes on
+local ATTACH_MS = 60000       -- Station Build: machines attached to a block must be gone within this before its removal is sent
+local ATTACH_POLL_MS = 1000   -- ... polled this often (io.block_attached)
 local BLOCK_BATCH = 20       -- blocks per apply: one apply is all-or-nothing and can land late; batch makes progress visible
 local REMOVE_CHUNK = 1       -- station removals per apply: one each (2026-12-02 the game refused some dock removals and ignored the whole apply that held them)
 local STAGE_MS = 30000    -- staging round stalls after this (no progress)
@@ -1669,6 +1671,7 @@ function B.new(io)
         for i = 1, math.min(6, n) do
             local b = R.refused[i]
             names[i] = ("%s at %d,%d"):format(Blk.name(b.class), whole(b.gx), whole(b.gy))
+            if b.attached ~= nil then names[i] = names[i] .. (", %d machine(s) still attached"):format(b.attached) end
         end
         local s = Blk.TEXT.refused:format(n, Blk.listing(names, n))
         if R.blk_skipped > 0 then s = s .. " " .. Blk.TEXT.skipped:format(R.blk_skipped) end
@@ -1677,6 +1680,59 @@ function B.new(io)
 
     -- Station Build: batches of BLOCK_BATCH blocks, one send each (pending reset, add_block each, pending apply; bpu_blocks).
     -- The removals go with the first batch. A failed send is not retried. Next batch only after the current one is all in place.
+    -- Station Build: the game refuses a block removal while machines stand on the block. Those machines are removed first, by id.
+    -- A machine the file also contains (kept or placed) is placed again after the blocks; placements already queued are not doubled.
+    local function mkey(m) return ("%s|%d|%d|%d|%d"):format(tostring(m.bcls), whole(m.x), whole(m.y), whole(m.h), whole(m.rot)) end
+    local function keep_if_in_file(m)
+        local P = R.plan
+        local key = mkey(m)
+        for _, p in ipairs(P.place) do if mkey(p) == key then return end end
+        for i, k in ipairs(P.kept or {}) do
+            if mkey(k) == key then
+                table.remove(P.kept, i)
+                local p = {}
+                for kk, v in pairs(k) do p[kk] = v end
+                p.id, p.hasLive, p.live, p.live_contents = nil, nil, nil, nil
+                P.place[#P.place + 1] = p
+                local cl = io.costs({ p }) or {}
+                R.costs[#P.place] = cl[1] or {}
+                if R.queue then R.queue[#R.queue + 1] = { pl = p } end   -- redirect flow: queued placements
+                return
+            end
+        end
+    end
+    -- live machine ids attached to a station block: list (empty = none), nil + reason when unreadable (no io.block_attached = nil)
+    local function attached_read(b)
+        if not io.block_attached then return nil end
+        local okA, ids, why = pcall(io.block_attached, R.plan.station, b.gx, b.gy, b.h, b.rot, b.class)
+        if not okA then return nil, tostring(ids) end
+        return ids, why
+    end
+    -- removes the machines attached to block b (by id, the machines-remove path); true = some were sent, stage 20 waits for them
+    local function attach_clear(now, b)
+        local ids, why = attached_read(b)
+        if ids == nil then
+            if why then trace(("station blocks: attached machines of %s unknown: %s"):format(Blk.place_text(b), tostring(why))) end
+            return false
+        end
+        if #ids == 0 then return false end
+        local okr, ex = pcall(io.scan_raw or io.scan, R.plan.station)
+        local live = {}
+        if okr and type(ex) == "table" then for _, m in ipairs(ex) do if m.id ~= nil then live[m.id] = m end end end
+        local sent = 0
+        for _, id in ipairs(ids) do
+            if live[id] then keep_if_in_file(live[id]) end
+            local oks, r = pcall(io.send_remove, id)
+            if oks and r then sent = sent + 1 end
+        end
+        trace(("station blocks: %s has %d machine(s) attached, %d removed first, then the block"):format(Blk.place_text(b), #ids, sent))
+        R.attach_t0 = now
+        R.stage, R.t_next = 20, now + ATTACH_POLL_MS
+        set_status("working", ("removing %d machine(s) from a station block"):format(#ids))
+        return true
+    end
+
+    local blocks_apply   -- forward: the send of the current block batch
     local function blocks_send(now)
         local P = R.plan
         if not R.bq then
@@ -1692,6 +1748,14 @@ function B.new(io)
             end
         end
         R.bi = R.bi + 1
+        local bt = R.bq[R.bi]
+        if #bt.blocks == 0 and #bt.remove == 1 and attach_clear(now, bt.remove[1]) then return end   -- stage 20, then blocks_apply
+        return blocks_apply(now)
+    end
+
+    -- the send of the current block batch (stage 18 polls it)
+    blocks_apply = function(now)
+        local P = R.plan
         local bt = R.bq[R.bi]
         if #bt.blocks > 0 and #R.refused > 0 then
             local occ, kept = {}, {}
@@ -1788,6 +1852,21 @@ function B.new(io)
         after_blocks(now)
     end
 
+    -- stage 20: the machines attached to the block are polled until none is left (ATTACH_POLL_MS, ATTACH_MS cap), then the removal is sent
+    local function attach_wait(now)
+        local b = R.bq[R.bi].remove[1]
+        local ids = attached_read(b)
+        if ids and #ids == 0 then
+            trace(("station blocks: no machine left on %s after %d ms, removing the block"):format(Blk.place_text(b), whole(now - R.attach_t0)))
+            return blocks_apply(now)
+        end
+        if now - R.attach_t0 >= ATTACH_MS then
+            trace(("station blocks: %s still has %s machine(s) attached after %d ms, removal sent anyway"):format(Blk.place_text(b), tostring(ids and #ids), ATTACH_MS))
+            return blocks_apply(now)
+        end
+        R.t_next = now + ATTACH_POLL_MS
+    end
+
     -- stage 18: poll the live station until the current batch shows (POLL_MS). Progress = fewer missing or more blocks in the
     -- station. No progress for BLOCKS_STALL_MS -> STALL, no resend. BLOCKS_CAP_MS for the whole block phase.
     local function blocks_wait(now)
@@ -1809,9 +1888,19 @@ function B.new(io)
         end
         -- a removal-only round (REMOVE_CHUNK = 1) still there REMOVE_STALL_MS after its apply: the game refused it, the run goes on
         if miss > 0 and ex and #bt.blocks == 0 and now - R.t_send >= REMOVE_STALL_MS then
+            -- refused: once more after the machines still attached to the block are removed (attach_clear), then the note
+            R.attach_tries = R.attach_tries or {}
+            if #bt.remove == 1 and not R.attach_tries[R.bi] then
+                R.attach_tries[R.bi] = true
+                if attach_clear(now, bt.remove[1]) then return end
+            end
             for _, b in ipairs(Blk.missing_after(bt.blocks, ex, bt.remove)) do
-                R.refused[#R.refused + 1] = b
-                trace(("station blocks: REFUSED by the game, still there after %d ms: %s"):format(REMOVE_STALL_MS, Blk.place_text(b)))
+                local rec = {}
+                for k, v in pairs(b) do rec[k] = v end
+                local ids = attached_read(b)
+                rec.attached = ids and #ids or nil
+                R.refused[#R.refused + 1] = rec
+                trace(("station blocks: REFUSED by the game, still there after %d ms: %s, %s machine(s) attached"):format(REMOVE_STALL_MS, Blk.place_text(b), tostring(rec.attached)))
             end
             miss = 0
         end
@@ -2049,6 +2138,7 @@ function B.new(io)
         elseif s == 10 then empty_wait(now)
         elseif s == 18 then blocks_wait(now)
         elseif s == 19 then dock_wait(now)
+        elseif s == 20 then attach_wait(now)
         else fail("internal: unknown stage " .. s) end
     end
 
