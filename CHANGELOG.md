@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-02
+
+### Fixed
+- Station Build after the game update: the game refuses to remove a station block while machines are attached to it, and dropped the whole removal batch. Machines attached to a block are now removed first, then the block; removals go one per apply.
+- A block the game still refuses to remove is skipped and named in the Notes (with the number of adds skipped at its cell), instead of stalling the whole batch.
+
 ## [0.5.2] - 2026-12-02
 
 ### Added
