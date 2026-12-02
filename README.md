@@ -1,5 +1,7 @@
 # MSBlueprintUnit
 
+[![Buy me a Redbull](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20Redbull&emoji=%E2%98%95&slug=SFidelisFPV&button_colour=5F7FFF&font_colour=ffffff&font_family=Bree&outline_colour=000000&coffee_colour=5F7FFF)](https://www.buymeacoffee.com/SFidelisFPV)
+
 Blueprint Unit for Main Sequence Demo. A station block that builds a factory from a blueprint JSON.
 
 Unofficial fan mod. Game assets belong to the game's developer and publisher. The code is PolyForm Noncommercial 1.0.0 (no commercial use), see `LICENSE`.
