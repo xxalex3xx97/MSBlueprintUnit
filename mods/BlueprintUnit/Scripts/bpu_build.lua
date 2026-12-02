@@ -30,6 +30,7 @@ local function whole(x) return math.floor((tonumber(x) or 0) + 0.5) end
 local BLOCKS_STALL_MS = 30000  -- Station Build: no new block shown for this long -> STALL (never resent)
 local BLOCKS_CAP_MS = 600000   -- Station Build: whole block phase cap
 local BLOCK_BATCH = 20       -- blocks per apply: one apply is all-or-nothing and can land late; batch makes progress visible
+local REMOVE_CHUNK = 10      -- station removals per apply (the game ignored one apply of 97 removals, 2026-12-02)
 local STAGE_MS = 30000    -- staging round stalls after this (no progress)
 local CHARGE_MS = 30000   -- chunk charge (needed before the next chunk only) must show within this
 local REFUND_MAX_MS = 2000   -- removal batch: its refund must show in the player inventory within this, else STALL
@@ -1662,22 +1663,27 @@ function B.new(io)
         local P = R.plan
         if not R.bq then
             R.bq, R.bi, R.t_blocks0 = {}, 0, now
-            -- removals alone first: an add over a block that is still there is not a valid placement for the game (the whole apply
-            -- was ignored on 2026-11-30 when removes and adds shared one apply)
-            if #P.remove > 0 then R.bq[1] = { blocks = {}, remove = P.remove } end
+            -- removals alone first, in chunks of REMOVE_CHUNK: an add over a block that is still there is not a valid placement
+            -- for the game (the whole apply was ignored on 2026-11-30 when removes and adds shared one apply); one apply of 97
+            -- removals was ignored on 2026-12-02, so each chunk is its own apply
+            for i = 1, #P.remove, REMOVE_CHUNK do
+                R.bq[#R.bq + 1] = { blocks = {}, remove = table.move(P.remove, i, math.min(i + REMOVE_CHUNK - 1, #P.remove), 1, {}) }
+            end
             for i = 1, #P.blocks, BLOCK_BATCH do
                 R.bq[#R.bq + 1] = { blocks = table.move(P.blocks, i, math.min(i + BLOCK_BATCH - 1, #P.blocks), 1, {}), remove = {} }
             end
         end
         R.bi = R.bi + 1
         local bt = R.bq[R.bi]
+        local okb, exb = pcall(io.scan_blocks, P.station)   -- block count before this apply (trace, stall reason)
+        R.chunk_before = (okb and type(exb) == "table") and #exb or nil
         local ok, err = io.send_blocks(P.station, bt.blocks, R.bids, bt.remove)
         if not ok then
             trace("station blocks: send failed: " .. tostring(err))
             return fail(Blk.TEXT.sent_failed)
         end
         R.stage, R.t_blocks, R.t_next = 18, now, now + POLL_MS
-        R.blk_best, R.blk_n, R.t_prog = nil, nil, now
+        R.blk_best, R.blk_n, R.t_prog, R.t_send, R.traced_after = nil, nil, now, now, false
         set_status("working", ("placing station blocks, batch %d of %d (%d blocks, %d removed)"):format(R.bi, #R.bq, #bt.blocks, #bt.remove))
     end
 
@@ -1769,6 +1775,12 @@ function B.new(io)
         else
             miss = #Blk.missing_after(bt.blocks, ex, bt.remove)
         end
+        local nex = ex and #ex or 0
+        if not R.traced_after and (miss == 0 or now - R.t_send >= 2000) then
+            R.traced_after = true   -- one line per apply: block count before -> after ~2 s (or when the batch is done, if sooner)
+            trace(("station apply: chunk %d of %d, size %d (%d remove, %d add), blocks %s -> %d after %d ms"):format(R.bi, #R.bq,
+                #bt.remove + #bt.blocks, #bt.remove, #bt.blocks, tostring(R.chunk_before), nex, whole(now - R.t_send)))
+        end
         if miss == 0 then
             trace(("station blocks: batch %d of %d done, after %d ms"):format(R.bi, #R.bq, whole(now - R.t_blocks)))
             if R.bi < #R.bq then return blocks_send(now) end
@@ -1782,7 +1794,6 @@ function B.new(io)
             end
             return
         end
-        local nex = ex and #ex or 0
         if R.blk_best == nil or miss < R.blk_best or nex ~= R.blk_n then R.t_prog = now end
         R.blk_best, R.blk_n = math.min(R.blk_best or miss, miss), nex
         trace(("station blocks: batch %d of %d, %d still missing"):format(R.bi, #R.bq, miss))
@@ -1793,7 +1804,11 @@ function B.new(io)
             trace(("station blocks: no progress for %d ms, %d missing"):format(whole(now - R.t_prog), miss))
             local list = ex and Blk.missing_after(bt.blocks, ex, bt.remove) or {}
             for _, b in ipairs(list) do trace("station blocks: still missing " .. Blk.place_text(b)) end
-            return fail(Blk.TEXT.stalled:format(BLOCKS_STALL_MS // 1000, miss) .. Blk.stall_detail(R.bi, #R.bq, bt, list, ex ~= nil))
+            local msg = Blk.TEXT.stalled:format(BLOCKS_STALL_MS // 1000, miss) .. Blk.stall_detail(R.bi, #R.bq, bt, list, ex ~= nil)
+            if R.chunk_before ~= nil and nex == R.chunk_before then   -- the count never moved: the game ignored this apply
+                msg = Blk.TEXT.ignored:format(R.bi, #R.bq, #bt.remove, #bt.blocks) .. " " .. msg
+            end
+            return fail(msg)
         end
         R.t_next = now + POLL_MS
     end

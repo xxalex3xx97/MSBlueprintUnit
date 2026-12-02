@@ -53,6 +53,7 @@ B.TEXT = {
     failed = "The station blocks could not be placed; nothing was resent.",
     stalled = "The station blocks stopped appearing: no new block for %d s (%d still missing); nothing was resent.",
     stalled_cap = "The station blocks did not all appear within %d min (%d still missing); nothing was resent.",
+    ignored = "Chunk %d of %d (%d removed, %d added) was ignored by the game: the station block count did not change.",
     unplaceable = "These station blocks cannot be placed: %s. The factory was not built.",
     sent_failed = "The station blocks could not be sent; nothing was resent.",
     research_all = "Could not read the research state of any station block, so Station Build placed nothing.",
