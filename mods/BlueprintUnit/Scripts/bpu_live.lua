@@ -1042,9 +1042,11 @@ function L.make_io(ctx)
             local function r(x) return type(x) == "number" and math.floor(x + 0.5) or nil end
             for _, o in ipairs(FindAllOf("BuildingBlockObject") or {}) do
                 if valid(o) and unw(rd(o, "ParentID")) == station and clsname(o) == class then
-                    local loc = rd(rd(o, "GridTransform"), "GridLocation")
+                    local gt = unw(rd(o, "GridTransform"))
+                    local loc = unw(rd(gt, "GridLocation"))
+                    -- Height and GridRotation live inside GridTransform (live check 2026-12-02)
                     if r(unw(rd(loc, "X"))) == r(gx) and r(unw(rd(loc, "Y"))) == r(gy)
-                        and r(unw(rd(o, "Height"))) == r(h) and r(unw(rd(o, "GridRotation"))) == r(rot) then
+                        and r(unw(rd(gt, "Height"))) == r(h) and r(unw(rd(gt, "GridRotation"))) == r(rot) then
                         local out = {}
                         each(rd(o, "AttachedMachines"), function(e) if type(e) == "number" then out[#out + 1] = e end end)
                         return out
