@@ -2341,7 +2341,7 @@ do
           "station blocks: 250 blocks in 13 batches, removes alone in a send before them (" .. st.text .. ")")
 end
 
--- removals in chunks of 10: 97 removes -> 10 apply rounds (9 x 10, then 7), no adds in them; then the 1 add round
+-- removals one per apply: 97 removes -> 97 apply rounds of 1, no adds in them; then the 1 add round
 do
     local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2) })
     local sizes, adds = {}, {}
@@ -2360,11 +2360,10 @@ do
     p.block_remove = rems
     local ok = b:start(p, {})
     local st = run(b, f, 2000)
-    local rounds_ok = #sizes == 11 and sizes[10] == 7 and sizes[11] == 0 and adds[11] == 1
-    for i = 1, 9 do if sizes[i] ~= 10 then rounds_ok = false end end
-    for i = 1, 10 do if adds[i] ~= 0 then rounds_ok = false end end
-    check(ok and st.state == "done" and rounds_ok and f.sent_blocks == 11 and f.calls.pl == 1,
-          "station removes: 97 removes -> 10 apply rounds of 10 then 7, then the add (" .. st.text .. ")")
+    local rounds_ok = #sizes == 98 and sizes[98] == 0 and adds[98] == 1
+    for i = 1, 97 do if sizes[i] ~= 1 or adds[i] ~= 0 then rounds_ok = false end end
+    check(ok and st.state == "done" and rounds_ok and f.sent_blocks == 98 and f.calls.pl == 1,
+          "station removes: 97 removes -> 97 apply rounds of 1, then the add (" .. st.text .. ")")
 end
 
 -- each apply is traced once: chunk, size, remove/add split, block count before -> after
@@ -2380,29 +2379,41 @@ do
     local ok = b:start(p, {})
     local st = run(b, f)
     local function count(s) local n = 0; for _, t in ipairs(traces) do if t:find(s, 1, true) then n = n + 1 end end; return n end
-    check(ok and st.state == "done" and count("station apply: chunk ") == 3 and count("chunk 1 of 3, size 10 (10 remove, 0 add), blocks 0 -> ") == 1
-          and count("chunk 2 of 3, size 2 (2 remove, 0 add)") == 1 and count("chunk 3 of 3, size 1 (0 remove, 1 add)") == 1,
-          "station apply: one trace line per apply (3 applies for 12 removes + 1 add) (" .. st.text .. ")")
+    check(ok and st.state == "done" and count("station apply: chunk ") == 13 and count("chunk 1 of 13, size 1 (1 remove, 0 add), blocks 0 -> ") == 1
+          and count("chunk 12 of 13, size 1 (1 remove, 0 add)") == 1 and count("chunk 13 of 13, size 1 (0 remove, 1 add)") == 1,
+          "station apply: one trace line per apply (13 applies for 12 removes + 1 add) (" .. st.text .. ")")
 end
 
--- a chunk the game ignores (block count never moves): STALL after 30 s, the message names the chunk and says it was ignored, no resend
+-- removals the game refuses (still there 3 s after their apply): each is its own round, the run goes on, one note line;
+-- an add at a refused cell is skipped (the game would ignore it too)
 do
     local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2) })
-    local rems = {}
+    local rems, gone, refuse_at = {}, {}, { [4] = true, [8] = true }
     for i = 1, 12 do rems[i] = { class = "BPO_Old", gx = 2 * i, gy = 0, h = 0, rot = 0 } end
-    f.io.scan_blocks = function()   -- the old blocks stay: the game applied nothing
+    local BLK4 = { class = "BPO_Station_02", gx = 4, gy = 0, h = 0, rot = 0 }
+    f.io.send_blocks = function(_, blocks, ids, rem)
+        f.sent_blocks = f.sent_blocks + 1
+        for _, r in ipairs(rem) do if not refuse_at[r.gx] then gone[r.gx] = true end end
+        f.blocks_out = f.blocks_out or {}
+        for _, bb in ipairs(blocks) do f.blocks_out[#f.blocks_out + 1] = bb end
+        f.shown_at = f.clock
+        return true
+    end
+    f.io.scan_blocks = function()   -- accepted removals are gone, refused ones stay
         local out = {}
-        for i, r in ipairs(rems) do out[i] = { class = r.class, gx = r.gx, gy = r.gy, h = r.h, rot = r.rot } end
+        for _, r in ipairs(rems) do if not gone[r.gx] then out[#out + 1] = { class = r.class, gx = r.gx, gy = r.gy, h = r.h, rot = r.rot } end end
+        for _, bb in ipairs(f.blocks_out or {}) do out[#out + 1] = { class = bb.class, gx = bb.gx, gy = bb.gy, h = bb.h, rot = bb.rot } end
         return out
     end
     local b = B.new(f.io)
-    local p = with_blocks(f, { BLK }, { ITEM_Plate = 2 })
+    local p = with_blocks(f, { BLK, BLK4 }, { ITEM_Plate = 2 })
     p.block_remove = rems
     local ok = b:start(p, {})
     local st = run(b, f)
-    check(ok and st.state == "error" and st.text:find("Chunk 1 of 3 (10 removed, 0 added) was ignored by the game", 1, true)
-          and st.text:find("The station blocks stopped appearing: no new block for 30 s (10 still missing); nothing was resent.", 1, true)
-          and f.sent_blocks == 1 and f.calls.pl == 0, "station removes: chunk of 10 ignored -> stall names chunk 1 of 3, no resend (" .. st.text .. ")")
+    check(ok and st.state == "done" and f.sent_blocks == 13 and f.calls.pl == 1
+          and st.text:find("The game refused to remove 2 block(s): Old at 4,0 and Old at 8,0.", 1, true)
+          and st.text:find("1 block(s) to add at those cells were not placed.", 1, true),
+          "station removes: 2 refused -> 12 removal rounds + 1 add, note line, add at refused cell skipped (" .. st.text .. ")")
 end
 
 -- forced shortage: block cost not in the total check, unit holds none, blocks still sent, factory placed
@@ -2469,8 +2480,8 @@ do
     p.block_remove = { { class = "BPO_Old", gx = 9, gy = 0, h = 0, rot = 0 } }
     b:start(p, {})
     local st = run(b, f)
-    check(st.state == "error" and st.text:find("The station blocks stopped appearing: no new block for 30 s (1 still missing); nothing was resent.", 1, true)
-          and f.sent_blocks == 1 and f.calls.pl == 0, "station removes: removed block never gone -> stall, no resend (" .. st.text .. ")")
+    check(st.state == "done" and st.text:find("The game refused to remove 1 block(s): Old at 9,0.", 1, true)
+          and f.sent_blocks == 2 and f.calls.pl == 1, "station removes: removed block never gone -> refused after 3 s, note, run goes on (" .. st.text .. ")")
 end
 
 -- removed machines: the gate reads the fresh raw view (io.scan keeps a stale per-station cache), so it does not wait MACH_GONE_MS

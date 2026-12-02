@@ -29,8 +29,9 @@ local TOTAL_MS = 300000   -- whole run
 local function whole(x) return math.floor((tonumber(x) or 0) + 0.5) end
 local BLOCKS_STALL_MS = 30000  -- Station Build: no new block shown for this long -> STALL (never resent)
 local BLOCKS_CAP_MS = 600000   -- Station Build: whole block phase cap
+local REMOVE_STALL_MS = 3000 -- Station Build: a removal still there after this (its own apply) = REFUSED by the game, the run goes on
 local BLOCK_BATCH = 20       -- blocks per apply: one apply is all-or-nothing and can land late; batch makes progress visible
-local REMOVE_CHUNK = 10      -- station removals per apply (the game ignored one apply of 97 removals, 2026-12-02)
+local REMOVE_CHUNK = 1       -- station removals per apply: one each (2026-12-02 the game refused some dock removals and ignored the whole apply that held them)
 local STAGE_MS = 30000    -- staging round stalls after this (no progress)
 local CHARGE_MS = 30000   -- chunk charge (needed before the next chunk only) must show within this
 local REFUND_MAX_MS = 2000   -- removal batch: its refund must show in the player inventory within this, else STALL
@@ -360,6 +361,7 @@ local function new_run(plan)
         t_next = 0, t_start = 0, t_stage = 0, alive_sig = nil, t_alive = 0,
         unit_inv = 0, player_inv = 0, creative = false, chg_sent = false, chg_failed = 0,
         ren_ok = 0, ren_failed = 0, ren_why = nil, flt_ok = 0, flt_failed = 0, flt_why = nil, bren = {},   -- dock names: renamed, not applied, first reason; pending Station Build names
+        refused = {}, blk_skipped = 0,
         rem_list = {}, rem_pos = 1, batch_refund = {}, batch_set = {}, t_removed = 0, removal_confirmed = false,
         drain = {}, costs = {}, emp = nil,   -- rem_list = { {id, bcls, refund = cost map} } in removal order; batch = rem_pos..last sent
         chunk_from = 1, chunk_to = 1, counted_from = nil, chunks = 0, chunks_done = 0,
@@ -563,7 +565,7 @@ function B.new(io)
     -- the run ends with base (the Build text) + restore part. Placed machines with a config go to the config check
     -- (stage 17) first; the run is done after it.
     local function end_run(base)
-        R.base_text = base .. restore_suffix() .. chg_suffix()
+        R.base_text = base .. (R.blk_note and ("; " .. R.blk_note) or "") .. restore_suffix() .. chg_suffix()
         mark_changed()
         R.cfg_want = {}
         if io.scan_raw then
@@ -1657,6 +1659,22 @@ function B.new(io)
         end
     end
 
+    -- Station Build removals the game refused (still there REMOVE_STALL_MS after their apply): one status line; the adds at
+    -- their cells are skipped (the game would ignore them too). Cell key = gx|gy|h.
+    local function cellkey(b) return ("%d|%d|%d"):format(whole(b.gx), whole(b.gy), whole(b.h)) end
+    local function refused_note()
+        local n = #R.refused
+        if n == 0 then return nil end
+        local names = {}
+        for i = 1, math.min(6, n) do
+            local b = R.refused[i]
+            names[i] = ("%s at %d,%d"):format(Blk.name(b.class), whole(b.gx), whole(b.gy))
+        end
+        local s = Blk.TEXT.refused:format(n, Blk.listing(names, n))
+        if R.blk_skipped > 0 then s = s .. " " .. Blk.TEXT.skipped:format(R.blk_skipped) end
+        return s
+    end
+
     -- Station Build: batches of BLOCK_BATCH blocks, one send each (pending reset, add_block each, pending apply; bpu_blocks).
     -- The removals go with the first batch. A failed send is not retried. Next batch only after the current one is all in place.
     local function blocks_send(now)
@@ -1675,6 +1693,14 @@ function B.new(io)
         end
         R.bi = R.bi + 1
         local bt = R.bq[R.bi]
+        if #bt.blocks > 0 and #R.refused > 0 then
+            local occ, kept = {}, {}
+            for _, r in ipairs(R.refused) do occ[cellkey(r)] = true end
+            for _, b in ipairs(bt.blocks) do
+                if occ[cellkey(b)] then R.blk_skipped = R.blk_skipped + 1 else kept[#kept + 1] = b end
+            end
+            bt.blocks = kept
+        end
         local okb, exb = pcall(io.scan_blocks, P.station)   -- block count before this apply (trace, stall reason)
         R.chunk_before = (okb and type(exb) == "table") and #exb or nil
         local ok, err = io.send_blocks(P.station, bt.blocks, R.bids, bt.remove)
@@ -1781,10 +1807,19 @@ function B.new(io)
             trace(("station apply: chunk %d of %d, size %d (%d remove, %d add), blocks %s -> %d after %d ms"):format(R.bi, #R.bq,
                 #bt.remove + #bt.blocks, #bt.remove, #bt.blocks, tostring(R.chunk_before), nex, whole(now - R.t_send)))
         end
+        -- a removal-only round (REMOVE_CHUNK = 1) still there REMOVE_STALL_MS after its apply: the game refused it, the run goes on
+        if miss > 0 and ex and #bt.blocks == 0 and now - R.t_send >= REMOVE_STALL_MS then
+            for _, b in ipairs(Blk.missing_after(bt.blocks, ex, bt.remove)) do
+                R.refused[#R.refused + 1] = b
+                trace(("station blocks: REFUSED by the game, still there after %d ms: %s"):format(REMOVE_STALL_MS, Blk.place_text(b)))
+            end
+            miss = 0
+        end
         if miss == 0 then
             trace(("station blocks: batch %d of %d done, after %d ms"):format(R.bi, #R.bq, whole(now - R.t_blocks)))
             if R.bi < #R.bq then return blocks_send(now) end
             trace(("station blocks: all %d in place, %d removed, after %d ms"):format(#P.blocks, #P.remove, whole(now - R.t_blocks0)))
+            R.blk_note = refused_note()
             resolve_new_renames(ex, now)
             if #R.bren > 0 then
                 R.stage = 19
