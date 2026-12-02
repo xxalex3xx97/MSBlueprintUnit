@@ -4,6 +4,11 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-02
+
+### Added
+- Removing the mod with MSCore Manager now converts the Blueprint Unit block and container in saves and designs to stock classes, so the game no longer crashes after removal (save_scrub lines in mscore.mod).
+
 ## [0.5.1] - 2026-12-01
 
 ### Fixed
@@ -22,6 +27,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - When a dock that the file replaces cannot be removed, the Notes say which one and ask you to undock the ships docked there.
 - The Notes panel is split into STATUS, PLAN, REMOVED and NOTES with one item per line; a stalled block step says what was sent and what it is waiting for.
 - The Station Build checkbox is ticked every time the window opens.
+
 
 ## [0.4.6] - 2026-11-20
 
