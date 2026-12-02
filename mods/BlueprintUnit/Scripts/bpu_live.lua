@@ -1035,6 +1035,29 @@ function L.make_io(ctx)
         if not ok then return nil, tostring(res) end
         return res
     end
+    -- Station Build: ids of the machines attached to the live block (gx, gy, h, rot, class) on this station. Reflection only
+    -- (AttachedMachines). Returns a list (empty = none); nil + reason when the block is not found or unreadable. pcall-guarded.
+    function io.block_attached(station, gx, gy, h, rot, class)
+        local okp, ids, why = pcall(function()
+            local function r(x) return type(x) == "number" and math.floor(x + 0.5) or nil end
+            for _, o in ipairs(FindAllOf("BuildingBlockObject") or {}) do
+                if valid(o) and unw(rd(o, "ParentID")) == station and clsname(o) == class then
+                    local gt = unw(rd(o, "GridTransform"))
+                    local loc = unw(rd(gt, "GridLocation"))
+                    -- Height and GridRotation live inside GridTransform (live check 2026-12-02)
+                    if r(unw(rd(loc, "X"))) == r(gx) and r(unw(rd(loc, "Y"))) == r(gy)
+                        and r(unw(rd(gt, "Height"))) == r(h) and r(unw(rd(gt, "GridRotation"))) == r(rot) then
+                        local out = {}
+                        each(rd(o, "AttachedMachines"), function(e) if type(e) == "number" then out[#out + 1] = e end end)
+                        return out
+                    end
+                end
+            end
+            return nil, "no live block " .. tostring(class) .. " at " .. tostring(gx) .. "," .. tostring(gy)
+        end)
+        if not okp then return nil, tostring(ids) end
+        return ids, why
+    end
     function io.now() return L.now() end
     function io.note_build(placed, removed) L.note_build(placed, removed) end
     io.trace = TRACE

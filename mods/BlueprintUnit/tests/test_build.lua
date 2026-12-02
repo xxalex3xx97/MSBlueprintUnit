@@ -2341,6 +2341,81 @@ do
           "station blocks: 250 blocks in 13 batches, removes alone in a send before them (" .. st.text .. ")")
 end
 
+-- removals one per apply: 97 removes -> 97 apply rounds of 1, no adds in them; then the 1 add round
+do
+    local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2) })
+    local sizes, adds = {}, {}
+    f.io.send_blocks = function(_, blocks, ids, rem)
+        f.sent_blocks = f.sent_blocks + 1
+        sizes[#sizes + 1], adds[#adds + 1] = #rem, #blocks
+        f.blocks_out = f.blocks_out or {}
+        for _, bb in ipairs(blocks) do f.blocks_out[#f.blocks_out + 1] = bb end
+        f.shown_at = f.clock
+        return true
+    end
+    local rems = {}
+    for i = 1, 97 do rems[i] = { class = "BPO_Old", gx = 2 * i, gy = 0, h = 0, rot = 0 } end
+    local b = B.new(f.io)
+    local p = with_blocks(f, { BLK }, { ITEM_Plate = 2 })
+    p.block_remove = rems
+    local ok = b:start(p, {})
+    local st = run(b, f, 2000)
+    local rounds_ok = #sizes == 98 and sizes[98] == 0 and adds[98] == 1
+    for i = 1, 97 do if sizes[i] ~= 1 or adds[i] ~= 0 then rounds_ok = false end end
+    check(ok and st.state == "done" and rounds_ok and f.sent_blocks == 98 and f.calls.pl == 1,
+          "station removes: 97 removes -> 97 apply rounds of 1, then the add (" .. st.text .. ")")
+end
+
+-- each apply is traced once: chunk, size, remove/add split, block count before -> after
+do
+    local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2) })
+    local traces = {}
+    f.io.trace = function(t) traces[#traces + 1] = t end
+    local rems = {}
+    for i = 1, 12 do rems[i] = { class = "BPO_Old", gx = 2 * i, gy = 0, h = 0, rot = 0 } end
+    local b = B.new(f.io)
+    local p = with_blocks(f, { BLK }, { ITEM_Plate = 2 })
+    p.block_remove = rems
+    local ok = b:start(p, {})
+    local st = run(b, f)
+    local function count(s) local n = 0; for _, t in ipairs(traces) do if t:find(s, 1, true) then n = n + 1 end end; return n end
+    check(ok and st.state == "done" and count("station apply: chunk ") == 13 and count("chunk 1 of 13, size 1 (1 remove, 0 add), blocks 0 -> ") == 1
+          and count("chunk 12 of 13, size 1 (1 remove, 0 add)") == 1 and count("chunk 13 of 13, size 1 (0 remove, 1 add)") == 1,
+          "station apply: one trace line per apply (13 applies for 12 removes + 1 add) (" .. st.text .. ")")
+end
+
+-- removals the game refuses (still there 3 s after their apply): each is its own round, the run goes on, one note line;
+-- an add at a refused cell is skipped (the game would ignore it too)
+do
+    local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2) })
+    local rems, gone, refuse_at = {}, {}, { [4] = true, [8] = true }
+    for i = 1, 12 do rems[i] = { class = "BPO_Old", gx = 2 * i, gy = 0, h = 0, rot = 0 } end
+    local BLK4 = { class = "BPO_Station_02", gx = 4, gy = 0, h = 0, rot = 0 }
+    f.io.send_blocks = function(_, blocks, ids, rem)
+        f.sent_blocks = f.sent_blocks + 1
+        for _, r in ipairs(rem) do if not refuse_at[r.gx] then gone[r.gx] = true end end
+        f.blocks_out = f.blocks_out or {}
+        for _, bb in ipairs(blocks) do f.blocks_out[#f.blocks_out + 1] = bb end
+        f.shown_at = f.clock
+        return true
+    end
+    f.io.scan_blocks = function()   -- accepted removals are gone, refused ones stay
+        local out = {}
+        for _, r in ipairs(rems) do if not gone[r.gx] then out[#out + 1] = { class = r.class, gx = r.gx, gy = r.gy, h = r.h, rot = r.rot } end end
+        for _, bb in ipairs(f.blocks_out or {}) do out[#out + 1] = { class = bb.class, gx = bb.gx, gy = bb.gy, h = bb.h, rot = bb.rot } end
+        return out
+    end
+    local b = B.new(f.io)
+    local p = with_blocks(f, { BLK, BLK4 }, { ITEM_Plate = 2 })
+    p.block_remove = rems
+    local ok = b:start(p, {})
+    local st = run(b, f)
+    check(ok and st.state == "done" and f.sent_blocks == 13 and f.calls.pl == 1
+          and st.text:find("The game refused to remove 2 block(s): Old at 4,0 and Old at 8,0.", 1, true)
+          and st.text:find("1 block(s) to add at those cells were not placed.", 1, true),
+          "station removes: 2 refused -> 12 removal rounds + 1 add, note line, add at refused cell skipped (" .. st.text .. ")")
+end
+
 -- forced shortage: block cost not in the total check, unit holds none, blocks still sent, factory placed
 do
     local f = blocks_fake({ creative = false, player = inv({ S("ITEM_Plate", 10) }, 2), unit = inv({}, 2) })
@@ -2405,8 +2480,8 @@ do
     p.block_remove = { { class = "BPO_Old", gx = 9, gy = 0, h = 0, rot = 0 } }
     b:start(p, {})
     local st = run(b, f)
-    check(st.state == "error" and st.text:find("The station blocks stopped appearing: no new block for 30 s (1 still missing); nothing was resent.", 1, true)
-          and f.sent_blocks == 1 and f.calls.pl == 0, "station removes: removed block never gone -> stall, no resend (" .. st.text .. ")")
+    check(st.state == "done" and st.text:find("The game refused to remove 1 block(s): Old at 9,0.", 1, true)
+          and f.sent_blocks == 2 and f.calls.pl == 1, "station removes: removed block never gone -> refused after 3 s, note, run goes on (" .. st.text .. ")")
 end
 
 -- removed machines: the gate reads the fresh raw view (io.scan keeps a stale per-station cache), so it does not wait MACH_GONE_MS
@@ -2420,6 +2495,78 @@ do
     f.io.scan = function() return stale end   -- stale list: the removed id never leaves
     local st = run(b, f)
     check(ok and st.state == "done" and f.sent_blocks == 1 and f.clock < 60000, "station removes: gate uses the fresh raw view, no 120 s wait (" .. st.text .. " at " .. f.clock .. ")")
+end
+
+-- block with machines attached: the machines are removed first (by id), the block removal goes after they are gone, and the
+-- machine the file keeps is placed again after the blocks
+do
+    local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2),
+        station = { { id = 7, bcls = "BP_OLD", x = 20, y = 0, h = 0, rot = 0 } } })
+    local blk_gone, refused_att = false, 0
+    f.io.block_attached = function(_, gx, gy, h, rot, class)
+        if class ~= "BPO_Old" or gx ~= 9 then return nil, "no live block" end
+        local out = {}
+        if not blk_gone then for _, m in ipairs(f.station) do if m.id == 7 then out[#out + 1] = 7 end end end
+        return out
+    end
+    f.io.send_blocks = function(_, blocks, ids, rem)
+        f.sent_blocks = f.sent_blocks + 1
+        if #rem > 0 then
+            if #f.io.block_attached(nil, 9, 0, 0, 0, "BPO_Old") == 0 then blk_gone = true else refused_att = refused_att + 1 end
+        end
+        f.blocks_out = f.blocks_out or {}
+        for _, bb in ipairs(blocks) do f.blocks_out[#f.blocks_out + 1] = bb end
+        f.shown_at = f.clock
+        return true
+    end
+    local base_scan = f.io.scan_blocks
+    f.io.scan_blocks = function()
+        local out = base_scan()
+        if not blk_gone then out[#out + 1] = { class = "BPO_Old", gx = 9, gy = 0, h = 0, rot = 0 } end
+        return out
+    end
+    local b = B.new(f.io)
+    local p = with_blocks(f, { BLK }, { ITEM_Plate = 2 })
+    p.block_remove = { { class = "BPO_Old", gx = 9, gy = 0, h = 0, rot = 0 } }
+    p.place = {}
+    p.kept = { { bcls = "BP_OLD", x = 20, y = 0, h = 0, rot = 0, cost = {} } }
+    local ok = b:start(p, {})
+    local st = run(b, f)
+    local rm_at, pl_at
+    for i, o in ipairs(f.order) do
+        if o == "rm:7" and not rm_at then rm_at = i end
+        if o == "pl:20" and not pl_at then pl_at = i end
+    end
+    check(ok and st.state == "done" and blk_gone and refused_att == 0 and f.sent_blocks == 2, "station removes: attached machine removed, then the block removal accepted (" .. st.text .. ")")
+    check(rm_at == 1 and pl_at and pl_at > rm_at and f.calls.pl == 1 and not st.text:find("REFUSED", 1, true) and not st.text:find("refused", 1, true),
+        "station removes: machine removed first, kept machine placed again after the blocks, no refusal note")
+end
+
+-- attached machines never go away: the removal is refused, the note counts the machines still attached (one retry after a second clear)
+do
+    local f = blocks_fake({ player = inv({}, 2), unit = inv({ S("ITEM_Plate", 10) }, 2),
+        station = { { id = 7, bcls = "BP_OLD", x = 20, y = 0, h = 0, rot = 0 } } })
+    f.io.block_attached = function(_, gx, gy, h, rot, class)
+        if class ~= "BPO_Old" or gx ~= 9 then return nil, "no live block" end
+        return { 7 }
+    end
+    local base_send = f.io.send_blocks
+    f.io.send_blocks = function(...) return base_send(...) end
+    local base_scan = f.io.scan_blocks
+    f.io.scan_blocks = function()
+        local out = base_scan()
+        out[#out + 1] = { class = "BPO_Old", gx = 9, gy = 0, h = 0, rot = 0 }
+        return out
+    end
+    local b = B.new(f.io)
+    local p = with_blocks(f, { BLK }, { ITEM_Plate = 2 })
+    p.block_remove = { { class = "BPO_Old", gx = 9, gy = 0, h = 0, rot = 0 } }
+    p.place = {}
+    p.kept = {}
+    b:start(p, {})
+    local st = run(b, f, 2000)
+    check(st.state == "done" and st.text:find("The game refused to remove 1 block(s): Old at 9,0, 1 machine(s) still attached.", 1, true)
+        and f.sent_blocks == 3, "station removes: attached never empties -> refused after the retry, note counts the attached machines (" .. st.text .. ")")
 end
 
 -- MSCore without the 0.8.0 natives: refused before any send
