@@ -22,12 +22,16 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.normpath(os.path.join(HERE, "..", "mods", "BlueprintUnit", "Scripts", "bpu_port_data.lua"))
-DEF_REA = r"F:\MSDemoMods-public\tools\factory-blueprint\extract\rea\machines.json"
+DEF_REA = r"F:\MainSequence\tools\factory-blueprint\extract\rea\machines.json"
 DEF_CAT = r"F:\ms-factory-bp-site\js\catalog.js"
 VERIFIED = {
     "DAT_Refinery": [(3, 0), (0, 3), (-3, 0), (0, -3)],
     "DAT_Assembler": [(5, -2), (5, 2), (2, 5), (-2, 5), (-5, 2), (-5, -2), (-2, -5), (2, -5)],
 }
+# Probe-verified game orders that differ from the rule (user game tests: Enrichment 2026-11-23, Advanced Assembler + Relic Synthesizer 2026-12-03):
+# per face the middle port first, then E top,bot / S left,right / W top,bot / N left,right.
+_MID9 = [(9, 0), (9, -4), (9, 4), (0, 9), (-4, 9), (4, 9), (-9, 0), (-9, -4), (-9, 4), (0, -9), (-4, -9), (4, -9)]
+PROBE = {"DAT_EnrichmentChamber": _MID9, "DAT_AdvancedAssembler": _MID9, "DAT_RelicSynthesizer": _MID9}
 FACE_GROUP = {"E": 0, "S": 1, "W": 2, "N": 3}
 
 
@@ -112,7 +116,15 @@ def build(rea_path, cat_path):
             if site_set != data_set:
                 rec["note"] = (rec["note"] + "; " if rec["note"] else "") + "site layout cells differ from REA data"
             rec["site"] = site_list
-        if dat in VERIFIED:
+        if dat in PROBE:
+            if sorted(ordered) != sorted(PROBE[dat]):
+                problems.append("%s: probe cells differ from REA cell set" % dat)
+            rec["cells"] = PROBE[dat]
+            if rec["site"] is None:
+                problems.append("%s: no site layout" % dat)
+            rec["verified"] = True
+            rec["note"] = None
+        elif dat in VERIFIED:
             if ordered != VERIFIED[dat]:
                 problems.append("%s: generated %s != verified %s" % (dat, ordered, VERIFIED[dat]))
             if rec["site"] is None:

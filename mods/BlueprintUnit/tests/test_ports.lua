@@ -93,7 +93,15 @@ end
 check("round trip site<->game, verified classes, rot 0-3", rt_ok)
 check("game cells distinct per rotation", distinct_ok)
 
--- 4. unverified classes: no mapping, plan keeps all-on config and notes it
+-- 3b. probe-verified 9x9 machines (user game 2026-11-23 enrichment, 2026-12-03 advanced assembler + relic synthesizer): middle port first per face
+local DATA = require("bpu_port_data")
+for _, c in ipairs({ ENR, "DAT_AdvancedAssembler", "DAT_RelicSynthesizer" }) do
+    local g = PT.game_cells(c, 0)
+    check(c .. " verified, middle-first order", PT.verified(c) and g[1][1] == 9 and g[1][2] == 0 and g[2][2] == -4 and g[4][2] == 9 and g[4][1] == 0 and #g == 12)
+end
+
+-- 4. unverified classes: no mapping, plan keeps all-on config and notes it (enrichment is verified now: force it unverified to test the path)
+DATA[ENR].verified = false
 check("enrichment unverified", not PT.verified(ENR))
 check("unverified: site_to_game refused", PT.site_to_game(ENR, 0, {}) == nil)
 
@@ -162,5 +170,6 @@ local nlog = false
 for _, n in ipairs(p and p.notes or {}) do if n:find("not applied (port mapping unverified", 1, true) then nlog = true end end
 check("unverified kept: logged, not applied, counts.port 0", p and nlog and p.counts.port == 0 and #p.chg == 0)
 
+DATA[ENR].verified = true
 print(string.format("RESULT %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
