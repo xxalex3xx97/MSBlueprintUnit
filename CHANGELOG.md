@@ -4,6 +4,11 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-03
+
+### Fixed
+- Port settings were ignored (all ports written on) for Advanced Assembler, Relic Synthesizer, Enrichment Chamber, Growth Chamber and Supercomputer. Their game port byte order is now verified from in-game probes: Advanced Assembler, Relic Synthesizer and Enrichment Chamber list the middle port first on each face; Growth Chamber and Supercomputer use the Assembler order on their 7x7 footprint. Re-export designs from the site (needs the matching site update).
+
 ## [0.5.3] - 2026-12-02
 
 ### Fixed

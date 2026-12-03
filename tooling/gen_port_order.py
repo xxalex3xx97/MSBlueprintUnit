@@ -31,7 +31,10 @@ VERIFIED = {
 # Probe-verified game orders that differ from the rule (user game tests: Enrichment 2026-11-23, Advanced Assembler + Relic Synthesizer 2026-12-03):
 # per face the middle port first, then E top,bot / S left,right / W top,bot / N left,right.
 _MID9 = [(9, 0), (9, -4), (9, 4), (0, 9), (-4, 9), (4, 9), (-9, 0), (-9, -4), (-9, 4), (0, -9), (-4, -9), (4, -9)]
-PROBE = {"DAT_EnrichmentChamber": _MID9, "DAT_AdvancedAssembler": _MID9, "DAT_RelicSynthesizer": _MID9}
+_ASM7 = [(7, -2), (7, 2), (2, 7), (-2, 7), (-7, 2), (-7, -2), (-2, -7), (2, -7)]
+PROBE = {"DAT_EnrichmentChamber": _MID9, "DAT_AdvancedAssembler": _MID9, "DAT_RelicSynthesizer": _MID9,
+         "DAT_GrowthChamber": _ASM7, "DAT_Supercomputer": _ASM7}  # growth + supercomputer: probe 2026-12-03 (Assembler order, 7x7)
+SIZE = {"DAT_GrowthChamber": (7, 7), "DAT_Supercomputer": (7, 7)}  # REA says 5x5 here; user + game probe say 7x7
 FACE_GROUP = {"E": 0, "S": 1, "W": 2, "N": 3}
 
 
@@ -85,7 +88,7 @@ def build(rea_path, cat_path):
         outs = side_ports(e.get("outputs_by_side"))
         if not ins and not outs:
             continue
-        w, h = e["size_cells"]
+        w, h = SIZE.get(dat, e["size_cells"])
         same = bool(e.get("outputs_same_as_inputs")) or not outs
         ports = ins if same else ins + outs
         cells = [cell(f, p, w, h) for f, p in ports]
