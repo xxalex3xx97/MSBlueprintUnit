@@ -2163,6 +2163,25 @@ function B.new(io)
     return builder
 end
 
+-- Crate pickup, one pass: every non-empty slot of every crate -> unit inventory (TRANSFER action 2, primary=crate inv, secondary=unit inv).
+-- Returns { crates = n crates seen, items = total item amount in them, sent = slots sent, fail = first send error or nil }. Never throws.
+function B.pickup_pass(io, unit_inv)
+    local res = { crates = 0, items = 0, sent = 0 }
+    local okc, list = pcall(io.crates)
+    if not okc or type(list) ~= "table" then res.fail = "crate list failed"; return res end
+    for _, c in ipairs(list) do
+        res.crates = res.crates + 1
+        for i, sl in ipairs(c.slots or {}) do
+            if sl.item ~= "" then
+                res.items = res.items + (tonumber(sl.amount) or 0)
+                local ok, err = io.send_inv(c.inv, unit_inv, i - 1, 2)
+                if ok then res.sent = res.sent + 1 elseif not res.fail then res.fail = tostring(err) end
+            end
+        end
+    end
+    return res
+end
+
 -- pure helpers, exposed for the tests
 B.pure = {
     totals = totals, maxes = maxes, list = list, shortfall = shortfall, total_check = total_check,

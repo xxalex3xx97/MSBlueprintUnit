@@ -567,6 +567,24 @@ function L.container_invs()
     return map
 end
 
+-- crates (ItemCrateObject, one per removed belt): array of { inv = <inventory id>, slots = <read_inv slots> }. Unreadable crates skipped.
+local last_crate_n = nil
+function L.crate_invs()
+    local out = {}
+    pcall(function()
+        local cc = mscls("item_crate_object"); if not cc then return end
+        for _, c in ipairs(FindAllOf(cc) or {}) do
+            if valid(c) and nm(c):find("^Default__") == nil then
+                local r = L.read_inv(rd(c, "Inventory"))
+                if r.ok and r.id ~= nil then out[#out + 1] = { inv = r.id, slots = r.slots } end
+            end
+        end
+    end)
+    if #out > 0 and #out ~= last_crate_n then TRACE("crates: " .. #out) end
+    last_crate_n = #out
+    return out
+end
+
 function L.creative(player, ctl)
     local v = unw(rd(player, "bCreative"))
     if v == nil then v = unw(rd(ctl, "bCreative")) end
@@ -907,6 +925,7 @@ function L.make_io(ctx)
         table.sort(out)
         return out
     end
+    function io.crates() return L.crate_invs() end
     function io.remember(key, list) L.remember(key, list) end
     function io.send_remove(id)
         if type(id) == "number" and id < 0 then return false, "machine not in the game view yet" end   -- overlay id

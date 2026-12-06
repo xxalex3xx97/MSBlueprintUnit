@@ -27,11 +27,12 @@ local CONTRACT = { "Panel", "Txt_Title", "Btn_Close", "Txt_Close", "Txt_Status",
   "Btn_ImportOk", "Txt_ImportOk", "Btn_ImportCancel", "Txt_ImportCancel" }
 -- optional, never logged if missing: Btn_CostPin, Txt_CostPin, Chk_StationBuild (CheckBox), Txt_StationBuildHint, Chk_Restore (CheckBox:
 -- unchecked = restore off; missing or checked = restore on, read on every Build press). Txt_Restore, Txt_RestoreHint: label + hint.
+-- Btn_PickCrates, Txt_PickCrates (optional, not in CONTRACT): pick up crates from the unit (pickCrates).
 
 -- S.w = WBP instance (names resolve here). S.h = MSCore.wbp handle (nil = closed). S.p = controller. S.tc = last text per name.
 -- S.imp = import modal shown. S.U = unit (Live.find_unit). S.plan / S.text = last import. S.run = token of the running build.
 local S = { h = nil, w = nil, p = nil, U = nil, player = nil, ctl = nil, tc = nil, imp = false,
-  plan = nil, text = nil, builder = nil, io = nil, run = nil, stationBuild = false, t0 = 0 }
+  plan = nil, text = nil, builder = nil, io = nil, run = nil, pick = nil, stationBuild = false, t0 = 0 }
 -- KEPT (module level, survives close/reopen): the cost rows, and NOTE = the text of the Notes panel (re-rendered by openWindow).
 -- has = an import or build ran in this session. S.plan / S.text are kept too (Build re-plans from S.text).
 -- Notes panel (Txt_Notes) = status line, plan summary, removes line, folded notes. Txt_Status, Txt_Summary and Txt_Removes
@@ -39,6 +40,7 @@ local S = { h = nil, w = nil, p = nil, U = nil, player = nil, ctl = nil, tc = ni
 local KEPT = { has = false, rows = {}, pinned = false }
 local NOTE = { status = "", summary = "", removes = "", list = "" }
 local readRestoreBox   -- forward: impOk / finishBuild read Chk_Restore before its definition (below buildClick)
+local pickCrates       -- forward: finishBuild starts the auto pickup (defined below readRestoreBox)
 
 -- ESlateVisibility: 0 Visible, 1 Collapsed
 local function setVis(o, shown) if ok(o) then try("vis", function() o:SetVisibility(shown and 0 or 1) end) end end
@@ -102,6 +104,7 @@ local function setBuildBtns(idle)
   local st = M.btnState(not idle)
   setEnabled("Btn_Build", st.build_on)
   setEnabled("Btn_Import", st.import_on)
+  setEnabled("Btn_PickCrates", idle)
   txt("Txt_Build", st.build)
 end
 
@@ -343,6 +346,10 @@ local function finishBuild(run)
   end)
   collectgarbage("restart")
   if not okR then L("refresh after build failed: " .. tostring(err)) end
+  if okR and S.builder then   -- auto pickup after a successful build (silent if no crates appear in 45 s)
+    local okS, stt = pcall(function() return S.builder:status().state end)
+    if okS and stt == "done" then pickCrates(45000) end
+  end
 end
 
 -- game-thread timer. UE4SS LoopAsync runs its Lua lambda on the async thread inside this Lua state and corrupts it while the game thread runs long Lua (impOk, plan, build).
@@ -397,9 +404,64 @@ readRestoreBox = function()
   return checkedOf(c)
 end
 
+-- Btn_PickCrates / auto after a build: Build.pickup_pass each tick (game thread) until no crates are left.
+-- wait_ms 0 = button (says "no crates"); wait_ms > 0 = auto (silent after wait_ms with no crates).
+pickCrates = function(wait_ms)
+  if S.run or S.pick then return end
+  if not S.builder then   -- one builder per window open (same as buildClick)
+    local okI, errI = pcall(function()
+      S.io = Live.make_io({ unit = S.U, player = S.player, ctl = S.ctl, F = F, native = native, plan_mod = Plan, buildables = Live.snapshot(S.U, F, snapOpts()).buildables })
+      S.builder = Build.new(S.io)
+    end)
+    if not okI then setStatus("error: crate pickup failed: " .. tostring(errI)); return end
+  end
+  wait_ms = wait_ms or 0
+  local unit = S.io.unit_ids().unit_id
+  local tok = {}
+  S.pick = tok
+  local st = { first = nil, last_c = nil, last_i = nil, stale = 0, waited = 0, manual = wait_ms == 0 }
+  M.loopGT(1000, function()
+    if S.pick ~= tok then return true end
+    local okT, r = xpcall(function() return Build.pickup_pass(S.io, unit) end, tostring)
+    if not okT then
+      Live.trace("pickCrates ERROR " .. tostring(r))
+      setStatus("error: crate pickup failed: " .. tostring(r))
+      S.pick = nil
+      return true
+    end
+    if r.crates == 0 then
+      if st.first then
+        setStatus(("picked up %d crates (%d items)"):format(st.first.crates, st.first.items))
+        Live.trace(("pickCrates done crates=%d items=%d"):format(st.first.crates, st.first.items))
+        S.pick = nil
+        return true
+      elseif st.manual then
+        setStatus("no crates")
+        S.pick = nil
+        return true
+      end
+      st.waited = st.waited + 1000
+      if st.waited >= wait_ms then S.pick = nil; return true end
+      return false
+    end
+    if not st.first then st.first = { crates = r.crates, items = r.items } end
+    local progress = r.crates ~= st.last_c or r.items ~= st.last_i
+    st.last_c, st.last_i = r.crates, r.items
+    if progress then st.stale = 0 else st.stale = st.stale + 1 end
+    if st.stale >= 5 then
+      setStatus(("%d crates left: free a unit slot and press Pick up crates"):format(r.crates))
+      Live.trace("pickCrates stuck crates=" .. r.crates .. " items=" .. r.items)
+      S.pick = nil
+      return true
+    end
+    return false
+  end)
+end
+
 -- Btn_Build: re-plan from the saved text (station may have changed), start the builder, poll it.
 local function buildClick()
   if S.run then return end
+  if S.pick then setStatus("crate pickup running"); return end
   if not S.plan and not S.text then setStatus("import first"); return end
   readStationBuild()
   if stationBlocked() then return end
@@ -533,7 +595,7 @@ function M.close()
     NOTE.status = S.builder:status().text   -- the line shown on reopen: the cancelled result
   end
   S.h, S.w, S.p, S.U, S.player, S.ctl = nil, nil, nil, nil, nil, nil
-  S.builder, S.io, S.run, S.tc, S.imp = nil, nil, nil, nil, false   -- S.plan / S.text stay (Build re-plans from S.text)
+  S.builder, S.io, S.run, S.pick, S.tc, S.imp = nil, nil, nil, nil, nil, false   -- S.plan / S.text stay (Build re-plans from S.text)
   MSCore.wbp.close(h)
   pcall(ExecuteWithDelay, 100, function() pcall(ExecuteInGameThread, MSCore.ui.clearClicks) end)
 end
@@ -587,7 +649,7 @@ local function openWindow(block, player, ctl)
   S.h, S.w, S.p = h, h.wbp, h.pc
   S.U, S.player, S.ctl = U, player, ctl
   S.t0, S.tc, S.imp = os.clock(), {}, false
-  S.builder, S.io, S.run = nil, nil, nil
+  S.builder, S.io, S.run, S.pick = nil, nil, nil, nil
 
   local miss = {}
   for _, n in ipairs(CONTRACT) do if not ok(w(n)) then miss[#miss + 1] = n end end
@@ -604,6 +666,7 @@ local function openWindow(block, player, ctl)
   bind("Btn_Close", M.close)
   bind("Btn_Import", impOpenModal)
   bind("Btn_Build", buildOrAbort)
+  bind("Btn_PickCrates", function() pickCrates(0) end)
   bind("Btn_ImportClose", M.impClose)
   bind("Btn_ImportCancel", impCancel)
   bind("Btn_ImportOk", impOk)
