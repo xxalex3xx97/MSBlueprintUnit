@@ -567,114 +567,22 @@ function L.container_invs()
     return map
 end
 
--- PROBE (crate pickup step 1, 2026-12-06). Logs every ItemCrateObject + its inventory. do_move true: also one TRANSFER
--- (action 2) of the first non-empty slot into the unit inventory, re-read after 2 s. Never throws.
-local function unit_cont_for(station)
-    local cc = mscls("container"); if not cc then return nil end
-    local any = {}
-    for _, c in ipairs(FindAllOf(cc) or {}) do
-        if valid(c) and clsname(c) == "BP_BPUnitStoreObj_01" and valid(rd(c, "Inventory")) then
-            any[#any + 1] = c
-            if unw(rd(c, "ParentID")) == station then return c end
-        end
-    end
-    return #any == 1 and any[1] or nil
-end
-
-local function slot_txt(r)
-    local t = {}
-    for _, sl in ipairs(r.slots or {}) do
-        if sl.item ~= "" then t[#t + 1] = sl.item .. ":" .. tostring(sl.amount) end
-    end
-    return #t > 0 and table.concat(t, " ") or "(empty)"
-end
-
-local crate_sig, crate_moved = nil, {}   -- sorted crate id signature; ids already moved once (never move the same crate twice)
-function L.crate_probe(do_move)
-    local okAll, errAll = pcall(function()
-        local cc = mscls("item_crate_object")
-        if not cc then TRACE("crate_probe: no item_crate_object class (MSCore too old)"); return end
-        local cmap = L.container_invs()
-        local crates = {}
-        for _, c in ipairs(FindAllOf(cc) or {}) do
-            if valid(c) and nm(c):find("^Default__") == nil then crates[#crates + 1] = c end
-        end
-        TRACE("crate_probe: " .. #crates .. " crate(s)")
-        local first_move
-        for _, c in ipairs(crates) do
-            pcall(function()
-                local inv = rd(c, "Inventory")
-                local iv = valid(inv)
-                local invid = iv and unw(rd(inv, "ID")) or nil
-                local inmap = (invid ~= nil and cmap[invid] ~= nil) and "yes" or "no"
-                TRACE(("crate_probe: cls=%s id=%s parent=%s inv valid=%s invid=%s in_container_invs=%s"):format(
-                    clsname(c), tostring(unw(rd(c, "ID"))), tostring(unw(rd(c, "ParentID"))), iv and "yes" or "no",
-                    tostring(invid), inmap))
-                if iv then
-                    local r = L.read_inv(inv)
-                    TRACE("crate_probe:   slots " .. slot_txt(r))
-                    if do_move and not first_move and r.ok and not crate_moved[invid] then
-                        for i, sl in ipairs(r.slots) do
-                            if sl.item ~= "" then
-                                first_move = { inv = inv, cid = invid, parent = unw(rd(c, "ParentID")), slot0 = i - 1, item = sl.item, amount = sl.amount }
-                                break
-                            end
-                        end
-                    end
-                end
-            end)
-        end
-        for _, k in ipairs({ "BP_ItemCrateObject_C", "ItemCrateObject" }) do
-            local n = 0
-            pcall(function() n = #(FindAllOf(k) or {}) end)
-            TRACE("crate_probe: FindAllOf(" .. k .. ") = " .. n)
-        end
-        if not do_move then return end
-        if not first_move then TRACE("crate_probe move: no crate with a non-empty inventory, nothing sent"); return end
-        local uc = unit_cont_for(first_move.parent)
-        local uinv = uc and rd(uc, "Inventory")
-        if not valid(uinv) then TRACE("crate_probe move: no unit inventory found, nothing sent"); return end
-        local usec = unw(rd(uinv, "ID"))
-        local ctl = FindFirstOf("DMSPlayerController")
-        local okS, errS = pcall(function()
-            if not valid(ctl) then error("no controller", 0) end
-            ctl:AddInventoryInteraction({ PrimaryInventoryID = first_move.cid, SecondaryInventoryID = usec, SlotIndex = first_move.slot0, Action = 2 })
-        end)
-        crate_moved[first_move.cid] = true
-        TRACE(("crate_probe move: TRANSFER action=2 primary=%s secondary=%s slot0=%d item=%s amount=%s -> ok=%s %s"):format(
-            tostring(first_move.cid), tostring(usec), first_move.slot0, first_move.item, tostring(first_move.amount), tostring(okS), tostring(errS or "")))
-        if ExecuteWithDelay then
-            ExecuteWithDelay(2000, function()
-                pcall(ExecuteInGameThread, function()
-                    pcall(function()
-                        if not valid(first_move.inv) then TRACE("crate_probe after move: crate inv gone"); return end
-                        TRACE("crate_probe after move: slots " .. slot_txt(L.read_inv(first_move.inv)))
-                    end)
-                end)
-            end)
-        end
-    end)
-    if not okAll then TRACE("crate_probe ERROR " .. tostring(errAll)) end
-end
-
--- Automatic trigger (called every 3 s on the game thread from main.lua). Runs the probe when the crate id set changes and is non-empty.
-function L.crate_watch()
+-- crates (ItemCrateObject, one per removed belt): array of { inv = <inventory id>, slots = <read_inv slots> }. Unreadable crates skipped.
+local last_crate_n = nil
+function L.crate_invs()
+    local out = {}
     pcall(function()
         local cc = mscls("item_crate_object"); if not cc then return end
-        local ids = {}
         for _, c in ipairs(FindAllOf(cc) or {}) do
             if valid(c) and nm(c):find("^Default__") == nil then
-                local id = unw(rd(c, "ID"))
-                if id ~= nil then ids[#ids + 1] = tostring(id) end
+                local r = L.read_inv(rd(c, "Inventory"))
+                if r.ok and r.id ~= nil then out[#out + 1] = { inv = r.id, slots = r.slots } end
             end
         end
-        table.sort(ids)
-        local sig = table.concat(ids, ",")
-        if sig == "" then crate_sig = nil; return end
-        if sig == crate_sig then return end
-        crate_sig = sig
-        L.crate_probe(true)
     end)
+    if #out > 0 and #out ~= last_crate_n then TRACE("crates: " .. #out) end
+    last_crate_n = #out
+    return out
 end
 
 function L.creative(player, ctl)
@@ -1017,6 +925,7 @@ function L.make_io(ctx)
         table.sort(out)
         return out
     end
+    function io.crates() return L.crate_invs() end
     function io.remember(key, list) L.remember(key, list) end
     function io.send_remove(id)
         if type(id) == "number" and id < 0 then return false, "machine not in the game view yet" end   -- overlay id

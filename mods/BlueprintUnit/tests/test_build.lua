@@ -3073,5 +3073,28 @@ do
           "restore summary: trace counts (" .. st.text .. ")")
 end
 
+-- ===== crate pickup pass (B.pickup_pass) on a tiny fake io =====
+do
+    local calls = {}
+    local crates = {
+        { inv = 1, slots = { S("ITEM_X", 1) } },
+        { inv = 2, slots = { E(), S("ITEM_Y", 3) } },
+    }
+    local okio = { crates = function() return crates end,
+        send_inv = function(prim, sec, slot0, action) calls[#calls + 1] = { prim, sec, slot0, action }; return true end }
+    local r = B.pickup_pass(okio, 99)
+    check(r.crates == 2 and r.items == 4 and r.sent == 2 and r.fail == nil, "pickup_pass: 2 crates, 4 items, 2 slots sent")
+    check(same(calls, { { 1, 99, 0, 2 }, { 2, 99, 1, 2 } }), "pickup_pass: TRANSFER crate -> unit, slot0 0-based, action 2")
+
+    local r0 = B.pickup_pass({ crates = function() return {} end, send_inv = okio.send_inv }, 99)
+    check(r0.crates == 0 and r0.sent == 0 and r0.fail == nil, "pickup_pass: empty crate list -> crates=0 sent=0")
+
+    local rf = B.pickup_pass({ crates = function() return crates end, send_inv = function() return false, "x" end }, 99)
+    check(rf.sent == 0 and rf.fail == "x", "pickup_pass: send failure -> sent=0 fail='x'")
+
+    local okThrow, re = pcall(B.pickup_pass, { crates = function() error("boom", 0) end, send_inv = okio.send_inv }, 99)
+    check(okThrow and re.fail ~= nil and re.sent == 0, "pickup_pass: io.crates error -> fail set, no throw")
+end
+
 print(("RESULT %d passed, %d failed"):format(pass, failn))
 os.exit(failn == 0 and 0 or 1)

@@ -204,6 +204,7 @@ txt('Txt_Status', 'Row_Stack', '', 11, WHITE, wrap=True, h='Fill', pad=(0, 0, 0,
 txt('Txt_Summary', 'Row_Stack', '', 11, WHITE, wrap=True, h='Fill', pad=(0, 0, 0, 8))
 box(U.HorizontalBox, 'Row_Buttons', 'Row_Stack', h='Fill', pad=(0, 4, 0, 12))
 big_btn('Btn_Import', 'Txt_Import', 'Import', 'Row_Buttons', (0, 0, 6, 0))
+big_btn('Btn_PickCrates', 'Txt_PickCrates', 'Pick up crates', 'Row_Buttons', (6, 0, 6, 0))
 big_btn('Btn_Build', 'Txt_Build', 'Build', 'Row_Buttons', (6, 0, 0, 0))
 # Chk_Restore: container item restoration, DEFAULT CHECKED (Lua reads IsChecked at Build; unchecked = restore off)
 def cb_style(c):
