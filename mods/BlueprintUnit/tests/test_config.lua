@@ -70,8 +70,10 @@ clean()
 wr(prefix .. "config.json", "garbage{")
 local before = rd(prefix .. "config.json")
 local n0 = #traces
-cfg = C.load(prefix, trace)
+local good
+cfg, good = C.load(prefix, trace)
 check("f defaults on garbage", cfg.restore == true and cfg.probe == false)
+check("f good false", good == false)
 check("f garbage bytes unchanged", rd(prefix .. "config.json") == before)
 check("f one trace line", #traces == n0 + 1)
 
@@ -103,8 +105,10 @@ check("h file updated", (rd(prefix .. "config.json") or ""):find('"restore":fals
 -- (i) save then load roundtrip
 clean()
 check("i save ok", C.save(prefix, { restore = false, probe = true }) == true)
-cfg = C.load(prefix, trace)
+check("i exact text", rd(prefix .. "config.json") == '{"version":1,"restore":false,"probe":true}')
+cfg, good = C.load(prefix, trace)
 check("i roundtrip", cfg.restore == false and cfg.probe == true)
+check("i good true", good == true)
 
 clean()
 print(string.format("%d passed, %d failed", pass, fail))

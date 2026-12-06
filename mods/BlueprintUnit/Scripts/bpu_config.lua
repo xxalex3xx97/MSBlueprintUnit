@@ -1,4 +1,4 @@
--- bpu_config.lua: Blueprint Unit settings in <prefix>config.json ({"version":1,"probe":..,"restore":..}).
+-- bpu_config.lua: Blueprint Unit settings in <prefix>config.json ({"version":1,"restore":..,"probe":..}).
 -- Migrates the old marker files at each load: restore_off.txt -> restore=false, probe_on.txt -> probe=true.
 -- A bad config file is never overwritten; the markers then apply in memory only and stay on disk.
 -- Pure Lua 5.4, no game globals. Uses bpu_json for reading.
@@ -45,8 +45,8 @@ local function write(path, text)
 end
 
 function M.save(prefix, cfg)
-    local text = string.format('{"version":1,"probe":%s,"restore":%s}',
-        cfg.probe and "true" or "false", cfg.restore and "true" or "false")
+    local text = string.format('{"version":1,"restore":%s,"probe":%s}',
+        cfg.restore and "true" or "false", cfg.probe and "true" or "false")
     return write(prefix .. CONFIG, text)
 end
 
@@ -84,7 +84,7 @@ function M.load(prefix, trace)
             trace("bpu config: could not write " .. cfgPath .. "; marker files kept")
         end
     end
-    return cfg
+    return cfg, good
 end
 
 return M
