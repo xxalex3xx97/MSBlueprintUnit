@@ -5,6 +5,7 @@
 
 local L = {}
 local Blk = require("bpu_blocks")
+local Cfg = require("bpu_config")
 L.mscore = nil  -- set by main.lua (the MSCore handle, factory_native.read_station)
 
 -- game class names come from MSCore (class(logical), 0.8.10+). nil = MSCore too old: that lookup is off.
@@ -620,7 +621,7 @@ function L.give_creative(ctl, item_name, amount)
     return true
 end
 
--- PROBE (one-shot). Mods/BlueprintUnit/probe_on.txt present -> deleted, then L.probe_start returns a tick fn (true = finished); else nil.
+-- PROBE (one-shot). config.json probe:true -> set probe:false (only when the config read was good), then L.probe_start returns a tick fn (true = finished); else nil.
 local PROBE_ITEM, PROBE_AMTS = "ITEM_RepairKit", { 1, 100, 1000, 100000 }
 local function inv_stat(inv, item)
     local r = L.read_inv(inv)
@@ -638,11 +639,9 @@ end
 local function stat_txt(s) return s and ("item=%d all=%d used=%d free=%d max=%s"):format(s.item, s.all, s.used, s.free, tostring(s.max)) or "unreadable" end
 local function dlt(a, b, k) return (a and b) and (a[k] - b[k]) or "?" end
 function L.probe_start(U, player, ctl)
-    local flag = MOD_DIR .. "probe_on.txt"
-    local f = _G.io.open(flag, "rb")
-    if not f then return nil end
-    f:close()
-    pcall(os.remove, flag)
+    local c, good = Cfg.load(MOD_DIR, TRACE)
+    if not c.probe then return nil end
+    if good then c.probe = false; Cfg.save(MOD_DIR, c) end
     local pinv = rd(player, "Inventory")
     local i, cur = 0, nil
     local function snap() return { p = inv_stat(pinv, PROBE_ITEM), u = inv_stat(U.unit_inv, PROBE_ITEM) } end
@@ -882,11 +881,10 @@ function L.make_io(ctx)
         if inv == nil then return nil end
         return L.read_inv(inv)
     end
-    -- restore mode: "off" when Mods/BlueprintUnit/restore_off.txt exists, else "on". The Chk_Restore checkbox is applied by the builder (opts.restore).
+    -- restore mode: "off" when config.json has restore:false, else "on". The Chk_Restore checkbox is applied by the builder (opts.restore).
     function io.restore_mode()
-        local f = _G.io.open(MOD_DIR .. "restore_off.txt", "rb")
-        if f then f:close() return "off" end
-        return "on"
+        local c = Cfg.load(MOD_DIR, TRACE)
+        return c.restore and "on" or "off"
     end
 
     function io.send_inv(prim, sec, slot0, action)
