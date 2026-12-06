@@ -220,3 +220,6 @@ pcall(function()
 end)
 -- crate hide, world scan: every 3 s, on the game thread (BPU.loopGT). Only crate sims (BP_BPUnitStoreObj_01_C) cost anything; done ones are cached.
 pcall(BPU.loopGT, 3000, function() pcall(BPU.hideCrates, nil); return false end)
+-- crate probe (2026-12-06): automatic. Every 3 s checks the ItemCrateObject id set; on change (non-empty) it logs the crates
+-- and moves one slot of the first crate with items into the unit (once per crate id). Results: bpu_trace.log lines starting 'crate_probe:'.
+pcall(BPU.loopGT, 3000, function() pcall(function() require("bpu_live").crate_watch() end); return false end)
