@@ -1630,7 +1630,7 @@ do
     local st = run(b, f, 400)
     local cid = new_cont(f)
     check(st.state == "done" and #f.cmd_log == 0 and cid and cont_plate(f, cid) == 0 and tot(f.inv.unit.slots, "ITEM_Plate") == 120
-          and st.text:find("; restore: restore is off (restore_off.txt in Mods/BlueprintUnit)", 1, true) ~= nil, "mode off: nothing sent, note (" .. st.text .. ")")
+          and st.text:find("; restore: restore is off (restore:false in Mods/BlueprintUnit/config.json)", 1, true) ~= nil, "mode off: nothing sent, note (" .. st.text .. ")")
 end
 
 -- Chk_Restore unchecked (opts.restore = false): off, nothing sent, the note names the checkbox; checked or no box: restore on

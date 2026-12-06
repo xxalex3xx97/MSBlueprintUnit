@@ -18,7 +18,7 @@
 -- Rounded route (no io.split, older MSCore): whole-stack TRANSFERs (action 2) only, rounded to the nearest stack
 -- (see the restore section); no SORT. Commands go out FIFO, RESTORE_CMD_PER_TICK per tick, no waits between them;
 -- then one verify with a progress stall check (STALL_MS). Restore is on unless
--- Mods/BlueprintUnit/restore_off.txt exists or the Chk_Restore checkbox is unchecked (io.restore_mode, opts.restore).
+-- Mods/BlueprintUnit/config.json has restore:false or the Chk_Restore checkbox is unchecked (io.restore_mode, opts.restore).
 -- Shortages and full containers are noted; a Build never fails because of contents. Steps are traced in bpu_trace.log.
 
 local Blk = require("bpu_blocks")
@@ -619,7 +619,7 @@ function B.new(io)
         if R.ui_restore == false and mode == "on" then mode = "off" end   -- Chk_Restore unchecked
         R.restore_on = true
         if mode == "off" then
-            R.rnotes[#R.rnotes + 1] = R.ui_restore == false and "restore is off (Chk_Restore unchecked)" or "restore is off (restore_off.txt in Mods/BlueprintUnit)"
+            R.rnotes[#R.rnotes + 1] = R.ui_restore == false and "restore is off (Chk_Restore unchecked)" or "restore is off (restore:false in Mods/BlueprintUnit/config.json)"
             return end_run(base)
         end
         R.stage = 12
