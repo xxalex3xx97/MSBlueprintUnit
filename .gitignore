@@ -8,3 +8,5 @@ dump_*.txt
 probe_*.txt
 .claude/
 node_modules/
+ue/BlueprintUnitUI/
+ue/scripts/__pycache__/

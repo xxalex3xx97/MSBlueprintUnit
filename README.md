@@ -49,7 +49,7 @@ Use **MSCoreManager.exe** from the [MSCore releases](https://github.com/xxalex3x
 - Refunds of what the build removes go into the unit inventory. The redirect is on only while the build runs (MSCore 0.8.1), so your own deconstruction is not affected.
 - Leftover items stay with you.
 - Items inside removed containers also refund into the unit.
-- Container contents are restored after Build, on by default. The **Enable container item restoration** checkbox turns it off (`restore_off.txt` also disables it). With MSCore 0.7.6 the unit sorts, splits the exact amount and moves it; older MSCore is not supported.
+- Container contents are restored after Build, on by default. The **Enable container item restoration** checkbox turns it off (`"restore": false` in `Mods\BlueprintUnit\config.json` also disables it). With MSCore 0.7.6 the unit sorts, splits the exact amount and moves it; older MSCore is not supported.
 - While a build or restore runs, the **Build** button reads **Abort** and cancels it. Closing the window cancels it too; items already moved stay where they are.
 
 **Station Build.** The **Station Build (place station blocks + factory)** checkbox starts unticked, but with MSCore 0.8.0 or newer Station Build is on whether or not it is ticked: Build also places the station blocks of the JSON (Station 1x1, docks, elevators, ...), then the factory. Ticking it on an older MSCore stops Import and Build and the box says so.
@@ -103,10 +103,10 @@ If the JSON has station blocks your station lacks (docks, elevators, Station 1x1
 
 ### 5. Container restore off
 
-Untick **Enable container item restoration**, or create an empty file:
+Untick **Enable container item restoration**, or set `"restore": false` in:
 
 ```
-<game>\Windows\MainSequence\Binaries\Win64\ue4ss\Mods\BlueprintUnit\restore_off.txt
+<game>\Windows\MainSequence\Binaries\Win64\ue4ss\Mods\BlueprintUnit\config.json
 ```
 
 ### Messages and what to do
@@ -124,7 +124,7 @@ Untick **Enable container item restoration**, or create an empty file:
 | `Station Build needs MSCore 0.8.0 or newer.` | Update MSCore with MSCoreManager, or untick **Station Build**. |
 | `These station blocks cannot be placed: ... The factory was not built.` | Remove those blocks from the blueprint. |
 | `nothing to build` | The station already matches the blueprint. |
-| `restore is off (restore_off.txt in Mods/BlueprintUnit)` | `restore_off.txt` exists. Delete it to restore container items. |
+| `restore is off (restore:false in Mods/BlueprintUnit/config.json)` | `config.json` has `"restore": false`. Set it to `true` (or tick the checkbox) to restore container items. |
 
 If a message ends with `Build again`, fix what it says and click **Build** again. Technical detail goes to `bpu_trace.log`.
 

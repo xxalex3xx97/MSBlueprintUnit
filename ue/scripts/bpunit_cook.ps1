@@ -3,7 +3,7 @@
 # Usage: .\bpunit_cook.ps1 [-EngineRoot <UE 5.7 dir>] [-Versioned]   (default: $env:UE_ROOT, else F:\UE_5.7)
 param(
     [string]$EngineRoot = $(if ($env:UE_ROOT) { $env:UE_ROOT } else { 'F:\UE_5.7' }),
-    [string]$Uproject = (Join-Path $PSScriptRoot '..\MiningUnitUI.uproject'),
+    [string]$Uproject = (Join-Path $PSScriptRoot '..\BlueprintUnitUI\BlueprintUnitUI.uproject'),
     [switch]$Versioned  # default -unversioned, same as cook.ps1; pass -Versioned if retoc rejects unversioned cook
 )
 $ErrorActionPreference = 'Stop'
@@ -19,6 +19,6 @@ if (-not $Versioned) { $cookArgs += '-unversioned' }
 & $editor $Uproject @cookArgs
 if ($LASTEXITCODE -ne 0) { throw "cook failed (exit $LASTEXITCODE)" }
 
-$cooked = Join-Path (Split-Path $Uproject) 'Saved\Cooked\Windows\MiningUnitUI'
+$cooked = Join-Path (Split-Path $Uproject) 'Saved\Cooked\Windows\BlueprintUnitUI'
 if (-not (Test-Path (Join-Path $cooked 'Content\BlueprintUnitUI'))) { throw "no cooked Content\BlueprintUnitUI under $cooked" }
 "cooked: $cooked\Content\BlueprintUnitUI"
