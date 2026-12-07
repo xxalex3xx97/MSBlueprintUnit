@@ -8,7 +8,9 @@ local function check(name, cond)
     if cond then pass = pass + 1; print("PASS " .. name) else fail = fail + 1; print("FAIL " .. name) end
 end
 
-local prefix = os.getenv("TEMP") .. "\\bpu_cfg_" .. os.time() .. "_"
+local SEP = package.config:sub(1, 1)
+local TMP = os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp"
+local prefix = TMP .. SEP .. "bpu_cfg_" .. os.time() .. "_"
 local NAMES = { "config.json", "restore_off.txt", "probe_on.txt" }
 
 local function wr(path, s)

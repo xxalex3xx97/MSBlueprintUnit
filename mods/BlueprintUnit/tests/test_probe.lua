@@ -5,9 +5,11 @@ package.path = scripts .. "?.lua;" .. package.path
 
 -- bpu_live takes MOD_DIR from its own file location (<dir>/../), so load a copy from a temp Scripts folder:
 -- config.json then lands in the temp folder, never in the repo.
-local root = os.getenv("TEMP") .. "\\bpu_probe_" .. os.time()
-local sdir = root .. "\\Scripts\\"
-os.execute('mkdir "' .. sdir .. '" 2>nul')
+local SEP = package.config:sub(1, 1)
+local TMP = os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp"
+local root = TMP .. SEP .. "bpu_probe_" .. os.time()
+local sdir = root .. SEP .. "Scripts" .. SEP
+os.execute(SEP == "\\" and ('mkdir "' .. sdir .. '" 2>nul') or ('mkdir -p "' .. sdir .. '"'))
 do
     local src = assert(io.open(scripts .. "bpu_live.lua", "rb"))
     local s = src:read("a")
@@ -35,12 +37,12 @@ local function rd(path)
     f:close()
     return s
 end
-local CFG = root .. "\\config.json"
+local CFG = root .. SEP .. "config.json"
 local function clean()
     os.remove(CFG)
-    os.remove(root .. "\\restore_off.txt")
-    os.remove(root .. "\\probe_on.txt")
-    os.remove(root .. "\\bpu_trace.log")
+    os.remove(root .. SEP .. "restore_off.txt")
+    os.remove(root .. SEP .. "probe_on.txt")
+    os.remove(root .. SEP .. "bpu_trace.log")
 end
 
 -- probe_start: probe false -> nil, file untouched
@@ -62,10 +64,10 @@ check("one-shot: second start -> nil", Live.probe_start({}, nil, nil) == nil)
 
 -- probe_on.txt marker migrates into config, then one-shot
 clean()
-wr(root .. "\\probe_on.txt", "")
+wr(root .. SEP .. "probe_on.txt", "")
 check("probe_on.txt -> function", type(Live.probe_start({}, nil, nil)) == "function")
 check("probe_on.txt -> config probe:false", (rd(CFG) or ""):find('"probe":false', 1, true) ~= nil)
-check("probe_on.txt removed", rd(root .. "\\probe_on.txt") == nil)
+check("probe_on.txt removed", rd(root .. SEP .. "probe_on.txt") == nil)
 
 -- io.restore_mode: restore:false -> "off"
 clean()
@@ -81,13 +83,13 @@ clean()
 check("no config -> on", mio.restore_mode() == "on")
 
 -- io.restore_mode: restore_off.txt alone -> "off" (migrated)
-wr(root .. "\\restore_off.txt", "")
+wr(root .. SEP .. "restore_off.txt", "")
 check("restore_off.txt -> off", mio.restore_mode() == "off")
-check("restore_off.txt removed", rd(root .. "\\restore_off.txt") == nil)
+check("restore_off.txt removed", rd(root .. SEP .. "restore_off.txt") == nil)
 
 clean()
 os.remove(sdir .. "bpu_live.lua")
-os.remove(root .. "\\Scripts")
+os.remove(root .. SEP .. "Scripts")
 os.remove(root)
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
