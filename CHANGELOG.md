@@ -4,10 +4,15 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-08
+
+### Changed
+- The restore-containers and probe options are stored in `Mods\BlueprintUnit\config.json`. The old marker files (`restore_off.txt`, `probe_on.txt`) are imported once and deleted after the verified write.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added
-- "Pick up crates" button between Import and Build: moves the refund crates from the unit into your inventory. Status shows "picked up N crates (M items)", "no crates", or asks you to free a unit slot when crates are left.
+- "Pick up crates" button between Import and Build: moves the refund crates from the ground into the unit. Status shows "picked up N crates (M items)", "no crates", or asks you to free a unit slot when crates are left.
 - Automatic crate pickup after a successful Build: it waits up to 45 s for crates and gives up after 5 polls with no change (silent if no crates appear).
 
 ## [0.5.4] - 2026-12-03
