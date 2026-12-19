@@ -4,6 +4,11 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-20
+
+### Fixed
+- Rebuilt pak for game update 2026-12-19: `pakchunk100-BlueprintUnit_P` was built against the previous game build and was stale after the update. Replaces the pak100 files in `paks/prebuilt/` (pak97 and pak102 unchanged).
+
 ## [0.7.0] - 2026-12-08
 
 ### Changed
